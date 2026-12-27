@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=0.1.0~dev6
+version=0.1.0~dev7
 engine_root=${BACA_ENGINE_ROOT:-.build/engines}
 pdf="$engine_root/pdfcraft-cli-0.23.2-linux-x86_64"
 word="$engine_root/wordcraft"
@@ -16,7 +16,7 @@ cp "$pdf"/LICENSE* "$pdf"/OFL* "$pdf"/NOTICE "$pdf"/ATTRIBUTION.md "$work/usr/sh
 cp -r "$pdf/licenses" "$work/usr/share/doc/baca/pdfcraft/"
 cp "$word"/usr/share/doc/wordcraft/* "$work/usr/share/doc/baca/wordcraft/"
 cp -r licenses "$work/usr/share/doc/baca/"
-cp README.md docs/VALIDATION.md internal/app/fonts/OFL.txt "$work/usr/share/doc/baca/"
+cp README.md docs/VALIDATION.md docs/PERFORMANCE.md internal/app/fonts/OFL.txt "$work/usr/share/doc/baca/"
 install -m644 packaging/baca.desktop "$work/usr/share/applications/baca.desktop"
 install -m644 packaging/baca.svg "$work/usr/share/icons/hicolor/scalable/apps/baca.svg"
 cat >"$work/DEBIAN/control" <<CONTROL

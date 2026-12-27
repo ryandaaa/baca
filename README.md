@@ -8,6 +8,8 @@
 
 Baca is the offline reading app in Rumpun Suite. It uses MyGo for its native interface, PdfCraft and WordCraft for document processing, and local readers for EPUB and CBZ. No Electron, WebView or account is required.
 
+The dev7 preview prioritizes responsive document opening, scrolling and search: bounded background work, virtualized library and reading lists, and local state writes that do not block the UI. See the [performance measurements and resource bounds](docs/PERFORMANCE.md).
+
 ## Read your way
 
 - **Documents:** PDF, DOCX, DOC, ODT, RTF, HTML, Markdown, TXT and TEX.
@@ -19,12 +21,12 @@ Baca is the offline reading app in Rumpun Suite. It uses MyGo for its native int
 
 ## Getting started
 
-Baca is currently a development preview (**0.1.0-dev6**) targeting Debian 13 amd64. There is no public stable release yet.
+Baca is currently a development preview (**0.1.0-dev7**) targeting Debian 13 amd64. There is no public stable release yet.
 
 If you have the preview Debian package:
 
 ```sh
-sudo apt install ./baca_0.1.0~dev6_amd64.deb
+sudo apt install ./baca_0.1.0~dev7_amd64.deb
 ```
 
 To build from this repository, use Go 1.27.5, Python 3, dpkg-deb, Poppler utilities and the native Linux libraries documented in [Debian packaging](packaging/debian.sh).
@@ -60,7 +62,7 @@ The package is written to `dist/`. It includes the pinned upstream PdfCraft 0.23
 | `internal/reader` | Format adapters, engine calls, PDF text, annotations and archives |
 | `fixtures` | Synthetic regression documents |
 | `packaging` | Debian package and engine provisioning |
-| `docs` | [Validation and scope](docs/VALIDATION.md) |
+| `docs` | [Validation and scope](docs/VALIDATION.md), [performance](docs/PERFORMANCE.md) |
 
 ### Local-first by design
 

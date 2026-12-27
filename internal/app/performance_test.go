@@ -381,3 +381,37 @@ func TestEmptyPaletteResultsClearOldPreview(t *testing.T) {
 		t.Fatal("empty result retained the old preview")
 	}
 }
+
+func BenchmarkAddRemoveAnnotationLargeLibrary(b *testing.B) {
+	a := newApp("")
+	a.sync = true
+	tab := &Tab{book: &reader.Book{Fingerprint: "active"}, pos: Position{Path: "active.pdf"}, words: map[int]*reader.TextLayer{1: {Width: 600, Height: 800, Words: []reader.Word{{Text: "selected word", Line: 1, Box: reader.TextBox{X0: 10, Y0: 10, X1: 100, Y1: 25}}}}}}
+	for i := 0; i < 20; i++ {
+		path := fmt.Sprintf("Book %d.pdf", i)
+		if i == 0 {
+			path = tab.pos.Path
+		}
+		for j := 0; j < 150; j++ {
+			a.Annotations[path] = append(a.Annotations[path], reader.Annotation{ID: int64(j + 1), Page: j + 2, Kind: "highlight", Quote: strings.Repeat("Synthetic annotation text ", 6), Fingerprint: tab.book.Fingerprint, Width: 600, Height: 800, Boxes: []reader.TextBox{{X0: 10, Y0: 20, X1: 100, Y1: 35}, {X0: 10, Y0: 40, X1: 200, Y1: 55}, {X0: 10, Y0: 60, X1: 150, Y1: 75}}})
+		}
+	}
+	// Warm annotation views and accounting before timing repeated edits.
+	tab.selection = TextSelection{Page: 1, Start: 0, End: 0, Valid: true}
+	a.addAnnotation(tab, "highlight")
+	warm := a.Annotations[tab.pos.Path]
+	if len(warm) != 151 {
+		b.Fatal("warm add failed")
+	}
+	a.removeAnnotation(tab, warm[len(warm)-1].ID)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tab.selection = TextSelection{Page: 1, Start: 0, End: 0, Valid: true}
+		a.addAnnotation(tab, "highlight")
+		marks := a.Annotations[tab.pos.Path]
+		if len(marks) != 151 {
+			b.Fatal("annotation add failed", a.message)
+		}
+		a.removeAnnotation(tab, marks[len(marks)-1].ID)
+	}
+}

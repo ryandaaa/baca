@@ -34,9 +34,8 @@ jobs:
         run: |
           bash packaging/debian.sh
           dpkg-deb -x dist/*.deb .build/smoke
-          .build/smoke/usr/lib/baca/baca --version
-          .build/smoke/usr/lib/baca/baca --verify-file "fixtures/Books/Field-guides/Reading the Sky.pdf"
-          .build/smoke/usr/lib/baca/baca --verify-file "fixtures/Documents/River crossings.docx"
+          sha256sum -c dist/SHA256SUMS.txt
+          bash packaging/smoke.sh .build/smoke/usr/lib/baca/baca
       - uses: actions/upload-artifact@v4
         with:
           name: baca-linux-amd64

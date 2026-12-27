@@ -2,12 +2,10 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/ryandaaa/baca/internal/reader"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -188,33 +186,20 @@ func (a *App) addAnnotation(t *Tab, kind string) {
 		}
 	}
 	m := reader.Annotation{ID: time.Now().UnixNano(), Page: t.selection.Page, Kind: kind, Quote: q, Fingerprint: t.book.Fingerprint, Width: l.Width, Height: l.Height, Boxes: boxes}
-	next := maps.Clone(a.Annotations)
-	next[t.pos.Path] = append(slices.Clone(a.Annotations[t.pos.Path]), m)
-	if raw, e := json.Marshal(next); e != nil || len(raw) > 12<<20 {
+	if e := a.appendAnnotation(t.pos.Path, m); e != nil {
 		a.message = "Annotation storage limit reached"
 		a.refresh()
 		return
 	}
-	a.Annotations = next
-	a.annotationEpoch++
-	a.resultEpoch++
-	a.save()
+
 	a.message = ""
 	t.selection = TextSelection{}
 	a.refresh()
 }
 func (a *App) removeAnnotation(t *Tab, id int64) {
-	next := maps.Clone(a.Annotations)
-	marks := slices.DeleteFunc(slices.Clone(a.Annotations[t.pos.Path]), func(x reader.Annotation) bool { return x.ID == id })
-	if len(marks) == 0 {
-		delete(next, t.pos.Path)
-	} else {
-		next[t.pos.Path] = marks
+	if e := a.deleteAnnotation(t.pos.Path, id); e != nil {
+		a.message = e.Error()
 	}
-	a.Annotations = next
-	a.annotationEpoch++
-	a.resultEpoch++
-	a.save()
 	a.refresh()
 }
 func (s Screen) textPage(t *Tab, p int, im *ui.Bitmap, w, h float32) {

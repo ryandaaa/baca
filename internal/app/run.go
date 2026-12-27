@@ -13,7 +13,7 @@ import (
 
 func Run() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("Baca 0.1.0-dev6")
+		fmt.Println("Baca 0.1.0-dev7")
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--verify-file" {

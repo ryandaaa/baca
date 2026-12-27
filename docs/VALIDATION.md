@@ -1,8 +1,12 @@
 # Validation
 
-Development preview 0.1.0-dev6 targets Debian 13 amd64, Go 1.27.5 and MyGo 0.11.1.
+Development preview 0.1.0-dev7 targets Debian 13 amd64, Go 1.27.5 and MyGo 0.11.1.
 
 Regression coverage includes native off-screen UI rendering of 11 formats, keyboard and command palette navigation, page rendering and cache bounds, repeated navigation, state round trips, PDF selection/copy, non-destructive annotation export and source integrity, continuous scroll, pinch events, bidirectional tab insertion feedback, hover-only close controls, Explorer context menus and non-destructive folder management, standalone settings page, left-aligned settings navigation in both themes, rounded interactive surfaces, appearance and scale preferences, responsive layouts, archive traversal and HTML sanitization.
+
+Dev7 also verifies a 400-page PDF under repeated viewport changes, a 12-tab opening burst, 3,000-paragraph EPUB with 60 images, 6,002 real directory entries, virtualized 20,000-row Explorer, canceled/requeued document opens, inactive palette preview cache protection, bounded asynchronous directory/search/state work, raw-PAM/PNG pixel equality and state durability on graceful close. The performance workloads and reproduction steps are in [PERFORMANCE.md](PERFORMANCE.md).
+
+The Debian smoke script (`packaging/smoke.sh`) also opens all 11 format families using the assembled binary and bundled engines, without external engine environment overrides.
 
 Actual PdfCraft and WordCraft subprocesses are used in the format tests, with bounded outputs and process timeouts. The original files are not overwritten. Annotation exports are written atomically to a new filename.
 

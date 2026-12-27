@@ -106,6 +106,7 @@ type App struct {
 	paletteReveal                        bool
 	resultEpoch                          uint64
 	annotationEpoch                      uint64
+	annotationSizes                      annotationSizeCache
 	textEpoch                            uint64
 	passageSearch                        passageSearch
 	choiceTouched                        bool
