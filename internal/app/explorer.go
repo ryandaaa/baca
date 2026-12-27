@@ -52,6 +52,7 @@ func (a *App) addRoot(p string) {
 	}
 	a.expanded[p] = true
 	delete(a.folderCache, p)
+	a.treeValid = false
 	a.Collapsed = false
 	a.save()
 	a.refresh()
@@ -87,34 +88,66 @@ func (a *App) children(p string) []explorerEntry {
 	a.folderCache[p] = rows
 	return rows
 }
+func (a *App) setExpanded(path string, expanded bool) {
+	a.expanded[path] = expanded
+	delete(a.folderCache, path)
+	a.treeValid = false
+	a.refresh()
+}
 func (a *App) tree() []explorerEntry {
-	var out []explorerEntry
-	var visit func(explorerEntry, int)
-	visit = func(e explorerEntry, depth int) {
-		if len(out) >= 2400 || depth > 24 {
-			return
+	q := strings.ToLower(strings.TrimSpace(a.explorerQuery))
+	if a.treeValid {
+		if q == "" {
+			return a.treeRows
 		}
-		e.Depth = depth
-		out = append(out, e)
-		if e.Folder && a.expanded[e.Path] {
-			for _, ch := range a.children(e.Path) {
-				ch.Root = e.Root
-				visit(ch, depth+1)
+		if q == a.treeFilter {
+			return a.filteredTree
+		}
+	} else {
+		a.treeRows = a.treeRows[:0]
+		a.treeFilter = ""
+		a.filteredTree = nil
+	}
+	if !a.treeValid {
+		out := a.treeRows
+		var visit func(explorerEntry, int)
+		visit = func(e explorerEntry, depth int) {
+			if len(out) >= 2400 || depth > 24 {
+				return
+			}
+			e.Depth = depth
+			e.Key = e.Root + "\x00" + e.Path
+			out = append(out, e)
+			if e.Folder && a.expanded[e.Path] {
+				for _, ch := range a.children(e.Path) {
+					ch.Root = e.Root
+					visit(ch, depth+1)
+				}
 			}
 		}
+		for _, p := range a.Roots {
+			visit(explorerEntry{Path: p, Label: filepath.Base(p), Root: p, Folder: true}, 0)
+		}
+		a.treeRows = out
+		a.treeValid = true
 	}
-	for _, p := range a.Roots {
-		visit(explorerEntry{Path: p, Label: filepath.Base(p), Root: p, Folder: true}, 0)
+	if q == "" {
+		return a.treeRows
 	}
-	if q := strings.ToLower(strings.TrimSpace(a.explorerQuery)); q != "" {
-		out = slices.DeleteFunc(out, func(x explorerEntry) bool { return !strings.Contains(strings.ToLower(x.Label), q) })
+	a.treeFilter = q
+	a.filteredTree = a.filteredTree[:0]
+	for _, r := range a.treeRows {
+		if strings.Contains(strings.ToLower(r.Label), q) {
+			a.filteredTree = append(a.filteredTree, r)
+		}
 	}
-	return out
+	return a.filteredTree
 }
 
 // refreshExplorerFolder clears cached directory entries only beneath this
 // folder. Files, history and any open tabs are left untouched.
 func (a *App) refreshExplorerFolder(path string) {
+	a.treeValid = false
 	for cached := range a.folderCache {
 		rel, err := filepath.Rel(path, cached)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
@@ -145,7 +178,7 @@ func (s Screen) explorerMenu(row ui.Element, entry explorerEntry) {
 			if a.expanded[entry.Path] {
 				expand = "Collapse folder"
 			}
-			action(expand, func() { a.expanded[entry.Path] = !a.expanded[entry.Path] })
+			action(expand, func() { a.setExpanded(entry.Path, !a.expanded[entry.Path]) })
 			action("Refresh folder", func() { a.refreshExplorerFolder(entry.Path) })
 			action("Open in file manager", func() {
 				if !a.sync {

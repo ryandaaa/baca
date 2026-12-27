@@ -251,46 +251,44 @@ func (s Screen) explorer() {
 		} else if len(rows) == 0 {
 			ui.Row(c).Padding(12, 18).Children(func() { s.mutText("No matching files", 13) })
 		}
-		ui.Scroll(c.Key("explorer-list")).Grow(1).Basis(0).Scrollbars(false).Padding(5, 14).Children(func() {
-			for _, r := range rows {
-				r := r
-				active := a.current() != nil && a.current().pos.Path == r.Path
-				row := ui.Row(c.Key("tree:"+r.Root+"\x00"+r.Path)).Height(38).AlignItems(ui.Center).Gap(4).Radius(9).Padding(0, 6).Label(r.Label).Cursor(ui.CursorPointer).Focusable().OnClick(func() {
-					if r.Folder {
-						a.expanded[r.Path] = !a.expanded[r.Path]
-						delete(a.folderCache, r.Path)
-					} else {
-						a.open(r.Path)
-					}
-					c.Invalidate()
-				})
-				s.explorerMenu(row, r)
-				if active {
-					row.Background(s.sel)
-				} else if row.Hovered() {
-					row.Background(s.roll)
+		a.explorerList.Key = func(i int) any { return rows[i].Key }
+		ui.List(c.Key("explorer-list"), &a.explorerList, len(rows), func(i int) {
+			r := rows[i]
+			active := a.current() != nil && a.current().pos.Path == r.Path
+			row := ui.Row(c.Key("tree:"+r.Key)).Height(38).AlignItems(ui.Center).Gap(4).Radius(9).Padding(0, 6).Label(r.Label).Cursor(ui.CursorPointer).Focusable().OnClick(func() {
+				if r.Folder {
+					a.setExpanded(r.Path, !a.expanded[r.Path])
+				} else {
+					a.open(r.Path)
 				}
-				row.Children(func() {
-					for i := 0; i < r.Depth; i++ {
-						ui.Row(c).Width(16).Height(38).Children(func() {
-							ui.Column(c).Width(1).FillHeight().Background(s.line)
-							if i == r.Depth-1 {
-								ui.Row(c).Width(8).Height(1).AlignSelf(ui.Center).Background(s.line)
-							}
-						})
-					}
-					if r.Folder {
-						arrow := "chevron-right"
-						if a.expanded[r.Path] {
-							arrow = "chevron-down"
-						}
-						ui.Icon(c, icons[arrow]).Size(12, 12).TextColor(s.mut)
-						ui.Icon(c, icons["folder"]).Size(14, 14).TextColor(s.mut)
-					}
-					s.text(r.Label, 12).Grow(1)
-				})
+				c.Invalidate()
+			})
+			s.explorerMenu(row, r)
+			if active {
+				row.Background(s.sel)
+			} else if row.Hovered() {
+				row.Background(s.roll)
 			}
-		})
+			row.Children(func() {
+				for i := 0; i < r.Depth; i++ {
+					ui.Row(c).Width(16).Height(38).Children(func() {
+						ui.Column(c).Width(1).FillHeight().Background(s.line)
+						if i == r.Depth-1 {
+							ui.Row(c).Width(8).Height(1).AlignSelf(ui.Center).Background(s.line)
+						}
+					})
+				}
+				if r.Folder {
+					arrow := "chevron-right"
+					if a.expanded[r.Path] {
+						arrow = "chevron-down"
+					}
+					ui.Icon(c, icons[arrow]).Size(12, 12).TextColor(s.mut)
+					ui.Icon(c, icons["folder"]).Size(14, 14).TextColor(s.mut)
+				}
+				s.text(r.Label, 12).Grow(1)
+			})
+		}).Grow(1).Basis(0).Scrollbars(false).Padding(5, 14)
 	})
 }
 func (s Screen) tabbar() {

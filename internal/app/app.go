@@ -30,6 +30,7 @@ type Tab struct {
 	images               []pageItem
 	cover                *ui.Bitmap
 	texts                []string
+	passages             []passagePage
 	indexDone            bool
 	imageCache           map[string]*ui.Bitmap
 	outline              bool
@@ -52,9 +53,9 @@ type Tab struct {
 	fontZoomExact        float32
 }
 type explorerEntry struct {
-	Path, Label, Root string
-	Folder            bool
-	Depth             int
+	Path, Label, Root, Key string
+	Folder                 bool
+	Depth                  int
 }
 type App struct {
 	State
@@ -67,6 +68,10 @@ type App struct {
 	folderCache                          map[string][]explorerEntry
 	explorerQuery, recentQuery           string
 	showExplorerSearch, showRecentSearch bool
+	explorerList                         ui.ListState
+	treeRows, filteredTree               []explorerEntry
+	treeValid                            bool
+	treeFilter                           string
 	palette                              bool
 	query, category                      string
 	choice, previewPage                  int

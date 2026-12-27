@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -19,31 +18,6 @@ type Result struct {
 	Run                                                          func()
 }
 
-func snippet(text, query string) string {
-	v := strings.Join(strings.Fields(text), " ")
-	q := strings.ToLower(query)
-	l := strings.ToLower(v)
-	i := strings.Index(l, q)
-	if i < 0 {
-		return ""
-	}
-	start := max(0, i-38)
-	end := min(len(v), i+len(q)+70)
-	for start > 0 && !utf8.RuneStart(v[start]) {
-		start--
-	}
-	for end < len(v) && !utf8.RuneStart(v[end]) {
-		end++
-	}
-	p := v[start:end]
-	if start > 0 {
-		p = "…" + p
-	}
-	if end < len(v) {
-		p += "…"
-	}
-	return p
-}
 func (a *App) results() []Result {
 	key := fmt.Sprintf("%d:%d:%s:%s", a.resultEpoch, a.active, a.category, a.query)
 	if a.resultCacheKey == key {
@@ -89,11 +63,11 @@ func (a *App) computeResults() []Result {
 			if t.book == nil {
 				continue
 			}
-			for i, p := range t.texts {
+			for i, p := range t.passages {
 				if len(r) >= 250 {
 					break
 				}
-				if x := snippet(p, q); x != "" {
+				if x := p.snippet(low); x != "" {
 					add(Result{ID: fmt.Sprintf("pass:%d:%d", t.ID, i), Group: t.pos.Title, Title: x, Detail: locationDetail(t, i+1), Format: t.pos.Format, Icon: "search", Tab: t, Page: i + 1, Match: q})
 				}
 			}

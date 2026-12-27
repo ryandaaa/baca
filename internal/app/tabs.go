@@ -87,9 +87,11 @@ func (a *App) open(p string) {
 			}
 			a.work(func() {
 				texts, _ := book.Text(ctx)
+				passages := preparePassages(texts)
 				a.dispatch(func() {
 					if a.alive(t) {
 						t.texts = texts
+						t.passages = passages
 						t.indexDone = true
 						a.resultEpoch++
 						a.refresh()

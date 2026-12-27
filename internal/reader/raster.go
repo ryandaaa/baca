@@ -37,6 +37,9 @@ func CheckedImage(data []byte) (image.Image, error) {
 	}
 	return im, nil
 }
+
+// Rotate premultiplied RGBA pixels directly. Calling Image.At/Set through
+// interfaces for every pixel boxes millions of color values on large pages.
 func rotateImage(src image.Image, angle int) image.Image {
 	angle = ((angle % 360) + 360) % 360
 	if angle == 0 {
@@ -44,13 +47,19 @@ func rotateImage(src image.Image, angle int) image.Image {
 	}
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
-	var dst *image.RGBA
-	if angle == 180 {
-		dst = image.NewRGBA(image.Rect(0, 0, w, h))
-	} else {
-		dst = image.NewRGBA(image.Rect(0, 0, h, w))
+	rgba, ok := src.(*image.RGBA)
+	if !ok {
+		rgba = image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Src)
 	}
+	dw, dh := h, w
+	if angle == 180 {
+		dw, dh = w, h
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	// Stride is respected, including subimages with nonzero origins.
 	for y := 0; y < h; y++ {
+		row := rgba.Pix[y*rgba.Stride : y*rgba.Stride+w*4]
 		for x := 0; x < w; x++ {
 			var xx, yy int
 			switch angle {
@@ -61,7 +70,8 @@ func rotateImage(src image.Image, angle int) image.Image {
 			default:
 				xx, yy = y, w-1-x
 			}
-			dst.Set(xx, yy, src.At(b.Min.X+x, b.Min.Y+y))
+			d := yy*dst.Stride + xx*4
+			copy(dst.Pix[d:d+4], row[x*4:x*4+4])
 		}
 	}
 	return dst
