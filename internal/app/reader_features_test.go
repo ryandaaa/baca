@@ -205,6 +205,12 @@ func TestSettingsMenuRows(t *testing.T) {
 		a.settings = true
 		a.settingsSection = "Appearance"
 		v := ui.NewTester(a.view, 1280, 800)
+		if _, ok := v.Find("Hide Explorer"); ok {
+			t.Fatal("Explorer nested behind settings")
+		}
+		if _, ok := v.Find("Home"); ok {
+			t.Fatal("reader tabbar nested behind settings")
+		}
 		for _, section := range []string{"Reading", "Library", "Shortcuts", "About", "Appearance"} {
 			if err := v.Click(section); err != nil {
 				t.Fatalf("settings navigation %s: %v", section, err)
@@ -224,6 +230,13 @@ func TestSettingsMenuRows(t *testing.T) {
 		}
 		if a.settings {
 			t.Fatal("settings did not close")
+		}
+		v.Advance(50 * time.Millisecond)
+		if _, ok := v.Find("Hide Explorer"); !ok {
+			t.Fatal("Explorer did not return")
+		}
+		if _, ok := v.Find("Home"); !ok {
+			t.Fatal("reader tabbar did not return")
 		}
 	}
 }

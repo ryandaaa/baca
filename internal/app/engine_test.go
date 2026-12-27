@@ -320,8 +320,24 @@ func TestExplorerEmptyAndWordmark(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a.Dark = dark
 		v := ui.NewTester(a.view, 1280, 800)
-		if _, ok := v.Find("Baca"); !ok {
+		brand, ok := v.Find("Baca")
+		if !ok {
 			t.Fatal("wordmark missing")
+		}
+		home, ok := v.Find("Home")
+		if !ok {
+			t.Fatal("home tab missing")
+		}
+		menu, ok := v.Find("Hide Explorer")
+		if !ok {
+			t.Fatal("Explorer toggle missing")
+		}
+		center := func(r ui.Rect) float32 { return r.Y + r.H/2 }
+		if delta := center(brand) - center(home); delta < -1 || delta > 1 {
+			t.Fatalf("wordmark and Home misaligned: %.1f px", delta)
+		}
+		if delta := center(menu) - center(home); delta < -1 || delta > 1 {
+			t.Fatalf("hamburger and Home misaligned: %.1f px", delta)
 		}
 		if _, ok := v.Find("Open folder in Explorer"); !ok {
 			t.Fatal("empty state action missing")

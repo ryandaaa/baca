@@ -46,12 +46,12 @@ func (a *App) view(c *ui.Context) {
 		s.shortcuts()
 	}
 	target := min(a.Sidebar, max(150, w-350))
-	if a.full || a.Collapsed {
+	if a.full || a.Collapsed || a.settings {
 		target = 0
 	}
 	s.sw = target
 	root := ui.Row(c.Key("main-layout")).Fill().Background(s.base).AlignItems(ui.Stretch)
-	if !a.sync && !a.full && !a.sidebarDrag {
+	if !a.sync && !a.full && !a.settings && !a.sidebarDrag {
 		s.sw = root.Animate("sidebar-width", target, 180*time.Millisecond)
 	}
 	if a.palette {
@@ -62,7 +62,7 @@ func (a *App) view(c *ui.Context) {
 			s.explorer()
 		}
 		ui.Column(c).Grow(1).Basis(0).Clip().Children(func() {
-			if !a.full {
+			if !a.full && !a.settings {
 				s.tabbar()
 			}
 			if a.settings {
@@ -217,7 +217,7 @@ func pageOf(t *Tab) int {
 func (s Screen) explorer() {
 	a, c := s.a, s.c
 	ui.Column(c).Width(s.sw).Shrink(0).Background(s.side).Clip().Children(func() {
-		ui.Row(c).Height(40).Padding(0, 12, 0, 20).AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Row(c).Height(51).Padding(0, 12, 0, 20).AlignItems(ui.Center).Gap(6).Children(func() {
 			// An editorial open-book mark, independent of Nada and Tonton.
 			ui.Image(c, brandMark).Size(25, 24).TextColor(s.ink)
 			ui.Image(c, icons["baca-wordmark"]).Size(45, 16).Shrink(0).TextColor(s.ink).Label("Baca")

@@ -129,7 +129,7 @@ func (s Screen) settings() {
 			s.icon("Close settings", "x", false, func() { a.settings = false })
 		})
 		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Width(min(176, (s.w-s.sw)*.27)).Padding(12, 8, 12, 24).Gap(5).Justify(ui.Start).Children(func() {
+			ui.Column(c).Width(min(210, (s.w-s.sw)*.27)).Padding(12, 8, 12, 24).Gap(5).Justify(ui.Start).Children(func() {
 				for _, section := range sections {
 					section := section
 					s.menuItem(section, a.settingsSection == section, func() { a.settingsSection = section })
@@ -258,7 +258,7 @@ func (s Screen) settings() {
 						})
 					case "About":
 						card("Baca", func() {
-							s.text("0.1.0-dev5", 14)
+							s.text("0.1.0-dev6", 14)
 							s.mutText("PdfCraft 0.23.2   WordCraft 0.22.0   MyGo 0.11.1", 12)
 							s.button("GitHub", false, func() {
 								if !a.sync {
