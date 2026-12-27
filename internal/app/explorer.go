@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/ryandaaa/baca/internal/reader"
 	"os"
 	"path/filepath"
@@ -97,15 +98,90 @@ func (a *App) tree() []explorerEntry {
 		out = append(out, e)
 		if e.Folder && a.expanded[e.Path] {
 			for _, ch := range a.children(e.Path) {
+				ch.Root = e.Root
 				visit(ch, depth+1)
 			}
 		}
 	}
 	for _, p := range a.Roots {
-		visit(explorerEntry{Path: p, Label: filepath.Base(p), Folder: true}, 0)
+		visit(explorerEntry{Path: p, Label: filepath.Base(p), Root: p, Folder: true}, 0)
 	}
 	if q := strings.ToLower(strings.TrimSpace(a.explorerQuery)); q != "" {
 		out = slices.DeleteFunc(out, func(x explorerEntry) bool { return !strings.Contains(strings.ToLower(x.Label), q) })
 	}
 	return out
+}
+
+// refreshExplorerFolder clears cached directory entries only beneath this
+// folder. Files, history and any open tabs are left untouched.
+func (a *App) refreshExplorerFolder(path string) {
+	for cached := range a.folderCache {
+		rel, err := filepath.Rel(path, cached)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			delete(a.folderCache, cached)
+		}
+	}
+	a.refresh()
+}
+
+func (a *App) removeExplorerRoot(path string) {
+	a.Roots = slices.DeleteFunc(a.Roots, func(root string) bool { return root == path })
+	a.refreshExplorerFolder(path)
+	a.save()
+}
+
+func (s Screen) explorerMenu(row ui.Element, entry explorerEntry) {
+	a, c := s.a, s.c
+	row.PopoverMenu(func(m *ui.Menu) {
+		action := func(label string, run func()) {
+			if m.Item(label).Chosen() {
+				run()
+				c.Invalidate()
+				a.refresh()
+			}
+		}
+		if entry.Folder {
+			expand := "Expand folder"
+			if a.expanded[entry.Path] {
+				expand = "Collapse folder"
+			}
+			action(expand, func() { a.expanded[entry.Path] = !a.expanded[entry.Path] })
+			action("Refresh folder", func() { a.refreshExplorerFolder(entry.Path) })
+			action("Open in file manager", func() {
+				if !a.sync {
+					if err := mygo.Shell.OpenPath(entry.Path); err != nil {
+						a.message = err.Error()
+					}
+				}
+			})
+		} else {
+			action("Open document", func() { a.open(entry.Path) })
+			if t := a.find(entry.Path); t != nil {
+				action("Close tab", func() { a.closeTab(t) })
+			}
+			action("Show in file manager", func() {
+				if !a.sync {
+					mygo.Shell.ShowItemInFolder(entry.Path)
+				}
+			})
+		}
+		m.Separator()
+		action("Copy path", func() { c.WriteClipboard(entry.Path) })
+		action("Copy name", func() { c.WriteClipboard(entry.Label) })
+		if entry.Folder {
+			m.Separator()
+			if slices.Contains(a.Roots, entry.Path) {
+				action("Remove from Explorer", func() { a.removeExplorerRoot(entry.Path) })
+			} else {
+				action("Add to Explorer", func() { a.addRoot(entry.Path) })
+			}
+		}
+	}, ui.PopoverMenuOptions{
+		Panel: func(p ui.Element) {
+			p.Background(s.paper).Radius(12).Border(1, s.line).Padding(5).Font("Onest").FontSize(13).TextColor(s.ink).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .16))
+		},
+		Item: func(item ui.Element) {
+			item.Radius(8).Height(35).Font("Onest").FontSize(13).TextAlign(ui.Start)
+		},
+	})
 }

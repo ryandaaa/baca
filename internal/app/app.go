@@ -52,9 +52,9 @@ type Tab struct {
 	fontZoomExact        float32
 }
 type explorerEntry struct {
-	Path, Label string
-	Folder      bool
-	Depth       int
+	Path, Label, Root string
+	Folder            bool
+	Depth             int
 }
 type App struct {
 	State

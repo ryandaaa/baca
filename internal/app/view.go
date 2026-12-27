@@ -255,7 +255,7 @@ func (s Screen) explorer() {
 			for _, r := range rows {
 				r := r
 				active := a.current() != nil && a.current().pos.Path == r.Path
-				row := ui.Row(c.Key("tree:"+r.Path)).Height(38).AlignItems(ui.Center).Gap(4).Radius(9).Padding(0, 6).Label(r.Label).Cursor(ui.CursorPointer).Focusable().OnClick(func() {
+				row := ui.Row(c.Key("tree:"+r.Root+"\x00"+r.Path)).Height(38).AlignItems(ui.Center).Gap(4).Radius(9).Padding(0, 6).Label(r.Label).Cursor(ui.CursorPointer).Focusable().OnClick(func() {
 					if r.Folder {
 						a.expanded[r.Path] = !a.expanded[r.Path]
 						delete(a.folderCache, r.Path)
@@ -264,6 +264,7 @@ func (s Screen) explorer() {
 					}
 					c.Invalidate()
 				})
+				s.explorerMenu(row, r)
 				if active {
 					row.Background(s.sel)
 				} else if row.Hovered() {
@@ -294,6 +295,7 @@ func (s Screen) explorer() {
 }
 func (s Screen) tabbar() {
 	a, c := s.a, s.c
+	var moveFrom, moveTo uint64
 	ui.Row(c).Height(51).Shrink(0).Background(s.roll).AlignItems(ui.Center).Gap(0).Children(func() {
 		if a.Collapsed {
 			s.icon("Show Explorer", "menu", false, func() { a.Collapsed = false; a.save() })
@@ -329,14 +331,36 @@ func (s Screen) tabbar() {
 						v.Background(s.side)
 					}
 					v.Drag(t.ID)
+					dragID, over := ui.DragOver[uint64](v)
+					// The existing reorder puts a tab after the destination when moving
+					// right, and before it when moving left. Show that exact insertion edge.
+					from := slices.IndexFunc(a.tabs, func(candidate *Tab) bool { return candidate.ID == dragID })
+					showInsert := over && from >= 0 && from != idx
 					if id, ok := ui.Drop[uint64](v); ok && id != t.ID {
-						a.moveTab(id, t.ID)
-						c.Invalidate()
+						moveFrom, moveTo = id, t.ID
 					}
-
+					_, _, pointerInside := v.PointerPosition()
+					showClose := pointerInside && !v.Dragging() && !showInsert
 					v.Children(func() {
 						s.text(t.pos.Title, 12).Grow(1).Basis(0)
-						s.icon("Close "+t.pos.Title, "x", false, func() { a.closeTab(t) })
+						if showClose {
+							s.icon("Close "+t.pos.Title, "x", false, func() { a.closeTab(t) })
+						} else {
+							// Reserve the button's width so the title does not jump on hover.
+							ui.Row(c).Size(34, 34).Shrink(0)
+						}
+						if showInsert {
+							marker := ui.Hex("#245c98")
+							if a.Dark {
+								marker = ui.Hex("#9bc9ff")
+							}
+							edge := ui.Row(c.Key("tab-insertion")).Absolute().Top(3).Bottom(3).Width(4).Radius(2).Background(marker)
+							if from < idx {
+								edge.Right(0).Label("Insert after " + t.pos.Title)
+							} else {
+								edge.Left(0).Label("Insert before " + t.pos.Title)
+							}
+						}
 					})
 				}
 				s.icon("New tab", "plus", false, func() { a.choose(false) })
@@ -352,6 +376,12 @@ func (s Screen) tabbar() {
 			s.icon("Settings", "sliders-horizontal", false, func() { a.settings = !a.settings })
 		})
 	})
+	// Do not change tab order while iterating the same slice: a leftward
+	// reorder otherwise visits the same tab ID twice in one frame.
+	if moveFrom != 0 && moveTo != 0 {
+		a.moveTab(moveFrom, moveTo)
+		c.Invalidate()
+	}
 	s.lineH()
 }
 func (s Screen) home() {

@@ -245,7 +245,7 @@ func (s Screen) settings() {
 								path := path
 								ui.Row(c).Height(40).AlignItems(ui.Center).Gap(8).Children(func() {
 									s.text(path, 13).Grow(1).Basis(0)
-									s.icon("Remove "+path, "x", false, func() { a.Roots = slices.DeleteFunc(a.Roots, func(x string) bool { return x == path }); a.save() })
+									s.icon("Remove "+path, "x", false, func() { a.removeExplorerRoot(path) })
 								})
 							}
 							s.button("Add folder", true, func() { a.choose(true) }).AlignSelf(ui.Start)
@@ -258,7 +258,7 @@ func (s Screen) settings() {
 						})
 					case "About":
 						card("Baca", func() {
-							s.text("0.1.0-dev4", 14)
+							s.text("0.1.0-dev5", 14)
 							s.mutText("PdfCraft 0.23.2   WordCraft 0.22.0   MyGo 0.11.1", 12)
 							s.button("GitHub", false, func() {
 								if !a.sync {
