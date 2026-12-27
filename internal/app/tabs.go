@@ -53,16 +53,17 @@ func (a *App) open(p string) {
 	a.tabs = append(a.tabs, t)
 	a.resultEpoch++
 	a.active = len(a.tabs) - 1
+	a.touchTab(t)
 	a.message = ""
 	a.refresh()
 	a.scheduleDocument(t, jobOpen, nil, nil, func(jobCtx context.Context) func() {
 		book, err := reader.OpenBook(jobCtx, abs)
 		var plan *ebookPlan
-		if book != nil && book.Reflow() {
+		if book != nil && book.Reflow() && jobCtx.Err() == nil {
 			plan = makeEbookPlan(book)
 		}
 		return func() {
-			if !a.alive(t) {
+			if !a.alive(t) || jobCtx.Err() != nil {
 				if book != nil {
 					book.Close()
 				}
@@ -128,6 +129,7 @@ func (a *App) closeTab(t *Tab) {
 	a.textEpoch++
 	if a.active == idx {
 		a.active = min(idx, len(a.tabs)-1)
+		a.touchTab(a.current())
 	} else if a.active > idx {
 		a.active--
 	}
@@ -325,7 +327,7 @@ func (a *App) wantsRender(t *Tab, key pageKey) bool {
 	if a.sync {
 		return true
 	}
-	if a.palette && a.previewTab == t && key.Page == max(1, min(a.previewPage, t.book.Pages)) {
+	if a.previewRaster(t, key) {
 		return true
 	}
 	if a.current() != t || key.Rotation != t.pos.Rotation || key.Invert != (a.pageInverted() && t.book.PDF != "") {

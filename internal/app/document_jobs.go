@@ -14,21 +14,23 @@ const (
 )
 
 // All queue state belongs to the UI thread. At most two document operations
-// run concurrently across the entire application. At most one may be
-// background work, leaving capacity for the active document.
+// run concurrently across the entire application. Admission reserves one
+// slot for interactive work; if focus changes and demotes two active jobs,
+// a canceled/requeued open releases a slot instead of blocking the new tab.
 const (
 	documentWorkers    = 2
 	backgroundPriority = 4
 )
 
 type documentJob struct {
-	tab     *Tab
-	kind    documentJobKind
-	ctx     context.Context
-	valid   func() bool
-	discard func()
-	run     func(context.Context) func()
-	cancel  context.CancelFunc
+	tab              *Tab
+	kind             documentJobKind
+	ctx              context.Context
+	valid            func() bool
+	discard          func()
+	run              func(context.Context) func()
+	cancel           context.CancelFunc
+	canceling, retry bool
 }
 
 type documentQueue struct {
@@ -64,7 +66,8 @@ func (q *documentQueue) prune() {
 	// Its completion still releases the slot; there can never be more than
 	// documentWorkers expensive operations running simultaneously.
 	for _, job := range q.running {
-		if !job.valid() {
+		if !job.valid() && !job.canceling {
+			job.canceling = true
 			job.cancel()
 		}
 	}
@@ -77,6 +80,7 @@ func (q *documentQueue) pump() {
 	q.pumping = true
 	defer func() { q.pumping = false }()
 	q.prune()
+	q.reserveInteractiveSlot()
 	for len(q.running) < documentWorkers {
 		background := 0
 		for _, job := range q.running {
@@ -103,6 +107,7 @@ func (q *documentQueue) pump() {
 		q.pending = q.pending[:len(q.pending)-1]
 		ctx, cancel := context.WithCancel(job.ctx)
 		job.cancel = cancel
+		job.canceling = false
 		q.running = append(q.running, job)
 		q.launch(func() {
 			apply := job.run(ctx)
@@ -121,9 +126,52 @@ func (q *documentQueue) pump() {
 					apply()
 				}
 				cancel()
+				// A preempted open has cleaned up any partial document. It
+				// may retry after the latest active request, unless closed.
+				if job.retry {
+					job.retry = false
+					if !q.stopped && job.valid() {
+						q.pending = append(q.pending, job)
+					}
+				}
 				q.pump()
 			})
 		})
+	}
+}
+
+// Focus can change after admission: two running operations may now both
+// be background work. Stale render/word/image jobs already cancel via
+// prune; an open remains wanted until its tab closes, so explicitly
+// preempt the newest demoted open and retry it later.
+func (q *documentQueue) reserveInteractiveSlot() {
+	if len(q.running) < documentWorkers {
+		return
+	}
+	for _, job := range q.running {
+		if job.canceling || q.priority(job) < backgroundPriority {
+			return
+		}
+	}
+	interactiveWaiting := false
+	for _, job := range q.pending {
+		if q.priority(job) < backgroundPriority {
+			interactiveWaiting = true
+			break
+		}
+	}
+	if !interactiveWaiting {
+		return
+	}
+	for i := len(q.running) - 1; i >= 0; i-- {
+		job := q.running[i]
+		if job.kind != jobOpen {
+			continue
+		}
+		job.canceling = true
+		job.retry = true
+		job.cancel()
+		return
 	}
 }
 

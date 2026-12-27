@@ -242,3 +242,84 @@ func TestCachedCoverNotRewrittenOnReopen(t *testing.T) {
 		t.Fatal("cached cover not reused")
 	}
 }
+
+func TestDocumentQueuePreemptsDemotedOpenForNewActiveTab(t *testing.T) {
+	var workers []func()
+	var completed []string
+	active := ""
+	wanted := map[string]bool{}
+	tabNames := map[*Tab]string{}
+	q := documentQueue{
+		priority: func(j *documentJob) int {
+			if tabNames[j.tab] == active {
+				return 0
+			}
+			return 5
+		},
+		launch: func(f func()) { workers = append(workers, f) },
+		post:   func(f func()) { f() },
+	}
+	submit := func(name string) {
+		active = name
+		wanted[name] = true
+		tab := &Tab{}
+		tabNames[tab] = name
+		q.add(&documentJob{tab: tab, kind: jobOpen, ctx: context.Background(), valid: func() bool { return wanted[name] }, run: func(ctx context.Context) func() {
+			return func() {
+				if ctx.Err() != nil {
+					completed = append(completed, name+" canceled")
+				} else {
+					completed = append(completed, name)
+				}
+			}
+		}})
+	}
+	submit("A")
+	submit("B")
+	submit("C")
+	if len(workers) != 2 || len(q.running) != 2 || !q.running[1].canceling || !q.running[1].retry {
+		t.Fatal("both demoted opens occupied the active slot")
+	}
+	// The newest demoted open yields, the current document goes first, and
+	// the canceled open is retried with a fresh context once capacity frees.
+	workers[1]()
+	if len(workers) != 3 || tabNames[q.running[1].tab] != "C" {
+		t.Fatal("newest tab did not receive slot")
+	}
+	workers[2]()
+	if len(workers) != 3 {
+		t.Fatal("background retry bypassed reserved capacity")
+	}
+	workers[0]()
+	if len(workers) != 4 || tabNames[q.running[0].tab] != "B" {
+		t.Fatal("demoted tab was lost instead of retried")
+	}
+	workers[3]()
+	if !reflect.DeepEqual(completed, []string{"B canceled", "C", "A", "B"}) || len(q.running) != 0 || len(q.pending) != 0 {
+		t.Fatalf("completion order %v", completed)
+	}
+}
+
+func TestDocumentQueueClosedPreemptedOpenDoesNotRetry(t *testing.T) {
+	var workers []func()
+	active := 0
+	wanted := []bool{true, true, true}
+	tabs := []*Tab{{ID: 0}, {ID: 1}, {ID: 2}}
+	q := documentQueue{priority: func(j *documentJob) int {
+		if int(j.tab.ID) == active {
+			return 0
+		}
+		return 5
+	}, launch: func(f func()) { workers = append(workers, f) }, post: func(f func()) { f() }}
+	for i := range tabs {
+		active = i
+		q.add(&documentJob{tab: tabs[i], kind: jobOpen, ctx: context.Background(), valid: func() bool { return wanted[i] }, run: func(context.Context) func() { return nil }})
+	}
+	wanted[1] = false
+	workers[1]()
+	workers[2]()
+	workers[0]()
+	if len(workers) != 3 || len(q.running) != 0 || len(q.pending) != 0 {
+		t.Fatal("closed preempted document retried")
+	}
+}

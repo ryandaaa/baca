@@ -244,6 +244,17 @@ func (a *App) groupedPaletteRows(res []Result) []paletteRow {
 	return a.paletteRows
 }
 
+func (a *App) clearPreview() {
+	hadPreview := a.previewTab != nil
+	a.previewTab = nil
+	a.previewKey = ""
+	a.previewPage = 0
+	a.previewSlider = 0
+	if hadPreview {
+		a.documentJobs.prune()
+		a.trimImages()
+	}
+}
 func (a *App) releasePalette() {
 	a.cancelPassageSearch()
 	a.passageSearch.readyKey = ""
@@ -253,9 +264,8 @@ func (a *App) releasePalette() {
 	a.paletteRows = nil
 	a.paletteRowForResult = nil
 	a.paletteList = ui.ListState{}
-	a.previewTab = nil
-	a.previewKey = ""
 	a.paletteReveal = false
+	a.clearPreview()
 }
 
 func (a *App) selectResult(r Result) {
@@ -445,6 +455,7 @@ func (s Screen) palette() {
 					a.selectResult(r)
 					s.preview(r, pw-lw-42, ph-280)
 				} else {
+					a.clearPreview()
 					ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() { s.mutText("Select a result", 13) })
 				}
 			})

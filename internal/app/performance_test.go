@@ -366,3 +366,18 @@ func BenchmarkExplorer20000Frame(b *testing.B) {
 		v.Frame()
 	}
 }
+
+func TestEmptyPaletteResultsClearOldPreview(t *testing.T) {
+	fonts()
+	a := palettePerformanceApp()
+	defer a.close()
+	v := ui.NewTester(a.view, 1280, 800)
+	if a.previewTab == nil {
+		t.Fatal("missing initial preview")
+	}
+	a.query = "phrase not found"
+	v.Frame()
+	if a.previewTab != nil || a.previewPage != 0 || a.previewKey != "" {
+		t.Fatal("empty result retained the old preview")
+	}
+}

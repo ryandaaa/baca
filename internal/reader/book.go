@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"golang.org/x/net/html"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -192,13 +193,25 @@ func OpenBook(ctx context.Context, p string) (b *Book, err error) {
 		// Standalone HTML is sanitized to prevent script or external-resource loading.
 		src := p
 		if b.Format == "html" || b.Format == "htm" {
-			raw, e := os.ReadFile(p)
+			if st.Size() > maxText {
+				return nil, errors.New("HTML too large")
+			}
+			f, e := os.Open(p)
 			if e != nil {
 				return nil, e
+			}
+			raw, e := io.ReadAll(io.LimitReader(f, maxText+1))
+			closeErr := f.Close()
+			if e != nil {
+				return nil, e
+			}
+			if closeErr != nil {
+				return nil, closeErr
 			}
 			if len(raw) > maxText {
 				return nil, errors.New("HTML too large")
 			}
+
 			clean, e := SanitizeHTML(raw)
 			if e != nil {
 				return nil, e
@@ -300,9 +313,18 @@ func (b *Book) Text(ctx context.Context) ([]string, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("Text extraction returned invalid UTF-8")
 	}
-	pages := strings.Split(string(data), "\f")
+	// Do not allocate a slice entry for every delimiter in malformed text.
+	// The verified PDF page count bounds the number of retained passages.
+	remaining := string(data)
 	r := make([]string, b.Pages)
-	copy(r, pages)
+	for i := range r {
+		var found bool
+		r[i], remaining, found = strings.Cut(remaining, "\f")
+		if !found {
+			break
+		}
+	}
+
 	return r, nil
 }
 

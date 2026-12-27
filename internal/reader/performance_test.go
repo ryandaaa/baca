@@ -135,3 +135,21 @@ func BenchmarkChapterParse(b *testing.B) {
 		}
 	}
 }
+
+func TestOversizedHTMLRejectedBeforeReadOrEngine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "large.html")
+	f, e := os.Create(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = f.Truncate(maxText + 1); e != nil {
+		t.Fatal(e)
+	}
+	if e = f.Close(); e != nil {
+		t.Fatal(e)
+	}
+	book, e := OpenBook(context.Background(), path)
+	if book != nil || e == nil || !strings.Contains(e.Error(), "HTML too large") {
+		t.Fatalf("oversized HTML accepted: %v %v", book, e)
+	}
+}

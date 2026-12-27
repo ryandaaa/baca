@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -152,15 +153,6 @@ func bitmapPixels(bm *ui.Bitmap) int64 {
 	w, h := bm.Size()
 	return int64(w) * int64(h)
 }
-func evictRaster(t *Tab) int64 {
-	if len(t.images) == 0 {
-		return 0
-	}
-	n := bitmapPixels(t.images[0].Bitmap)
-	t.images[0] = pageItem{}
-	t.images = t.images[1:]
-	return n
-}
 func evictEbookImage(t *Tab) int64 {
 	if len(t.imageOrder) == 0 {
 		return 0
@@ -173,37 +165,157 @@ func evictEbookImage(t *Tab) int64 {
 	return n
 }
 
-// One decoded-pixel budget across all document tabs and ebook pictures.
-// Prioritize the active document's recently displayed pages and images.
-func (a *App) trimImages() {
-	const budget int64 = 24_000_000
-	var sum int64
-	for _, t := range a.tabs {
-		for _, v := range t.images {
-			sum += bitmapPixels(v.Bitmap)
-		}
-		for _, bm := range t.imageCache {
-			sum += bitmapPixels(bm)
-		}
+const (
+	decodedPixelBudget   int64 = 24_000_000
+	decodedVisibleBudget int64 = 48_000_000
+)
+
+// Keep the actual selected preview even when it belongs to an inactive tab.
+// Otherwise a full cache evicts the just-rendered preview on arrival, causing
+// an endless render/evict loop while the palette shows "Rendering preview".
+func (a *App) previewRaster(t *Tab, key pageKey) bool {
+	if !a.palette || a.previewTab != t || t.book == nil || t.book.Reflow() {
+		return false
 	}
-	current := a.current()
-	for _, t := range a.tabs {
-		if t == current {
+	rot := t.pos.Rotation
+	if a.choice >= 0 && a.choice < len(a.resultCache) && a.resultCache[a.choice].Command == "rotate" {
+		rot = (rot + 90) % 360
+	}
+	return key == a.pageKey(t, max(1, min(a.previewPage, t.book.Pages)), 110, rot)
+}
+
+func (a *App) keepRaster(t *Tab, key pageKey) bool {
+	if a.previewRaster(t, key) {
+		return true
+	}
+	if t != a.current() {
+		return false
+	}
+	if t.book == nil {
+		return true
+	}
+	first, last := a.renderRange(t)
+	if key.Page < first || key.Page > last {
+		return false
+	}
+	exact := a.pageKey(t, key.Page, pageDPI(t), t.pos.Rotation)
+	if key == exact {
+		return true
+	}
+	if key.Rotation != exact.Rotation || key.Invert != exact.Invert {
+		return false
+	}
+	// Keep a temporarily lower-quality raster only while the exact zoom is
+	// still being rendered. Prefer the closest DPI, newest on a tie.
+	bestDistance := 1000
+	var best pageKey
+	for _, v := range t.images {
+		k := v.Key
+		if k.Page != key.Page || k.Rotation != exact.Rotation || k.Invert != exact.Invert {
 			continue
 		}
-		for len(t.images) > 0 && sum > budget {
-			sum -= evictRaster(t)
+		d := k.DPI - exact.DPI
+		if d < 0 {
+			d = -d
 		}
-		for len(t.imageOrder) > 0 && sum > budget {
-			sum -= evictEbookImage(t)
+		if d <= bestDistance {
+			bestDistance, best = d, k
 		}
 	}
-	if current != nil {
-		for len(current.images) > 2 && sum > budget {
-			sum -= evictRaster(current)
+	return key == best
+}
+
+func (a *App) keepEbookImage(t *Tab, key string) bool {
+	if t != a.current() {
+		return false
+	}
+	if t.book == nil {
+		return true
+	}
+	epoch, ok := t.imageWanted[key]
+	return ok && t.ebookEpoch-epoch <= 2
+}
+
+// One decoded-pixel budget across all document tabs and ebook pictures.
+// Evict the least recently focused inactive tab before newer tabs. Visible
+// pages and the command palette preview share a temporary working-set
+// allowance, bounded by 48M base pixels, so visible images do not thrash.
+// Renderer mipmaps/transient decodes are not included in this accounting.
+func (a *App) trimImages() {
+	var sum, protected int64
+	for _, t := range a.tabs {
+		for _, v := range t.images {
+			n := bitmapPixels(v.Bitmap)
+			sum += n
+			if a.keepRaster(t, v.Key) {
+				protected += n
+			}
 		}
-		for len(current.imageOrder) > 2 && sum > budget {
-			sum -= evictEbookImage(current)
+		for key, bm := range t.imageCache {
+			n := bitmapPixels(bm)
+			sum += n
+			if a.keepEbookImage(t, key) {
+				protected += n
+			}
+		}
+	}
+	limit := max(decodedPixelBudget, min(decodedVisibleBudget, protected))
+	if sum <= limit {
+		return
+	}
+	tabs := slices.Clone(a.tabs)
+	current := a.current()
+	slices.SortStableFunc(tabs, func(x, y *Tab) int {
+		if x == current && y != current {
+			return 1
+		}
+		if y == current && x != current {
+			return -1
+		}
+		if x.lastFocus < y.lastFocus {
+			return -1
+		}
+		if x.lastFocus > y.lastFocus {
+			return 1
+		}
+		return 0
+	})
+	// Evict unneeded variants and decoded comic/book pictures first.
+	for _, t := range tabs {
+		for i := 0; i < len(t.images) && sum > limit; {
+			v := t.images[i]
+			if a.keepRaster(t, v.Key) {
+				i++
+				continue
+			}
+			sum -= bitmapPixels(v.Bitmap)
+			t.images = slices.Delete(t.images, i, i+1)
+		}
+		for i := 0; i < len(t.imageOrder) && sum > limit; {
+			key := t.imageOrder[i]
+			if a.keepEbookImage(t, key) {
+				i++
+				continue
+			}
+			sum -= bitmapPixels(t.imageCache[key])
+			delete(t.imageCache, key)
+			t.imageOrder = slices.Delete(t.imageOrder, i, i+1)
+		}
+	}
+	// A pathological document can exceed even the bounded visible allowance.
+	// Preserve the selected preview and active page as long as possible.
+	for _, t := range tabs {
+		for i := 0; i < len(t.images) && sum > limit; {
+			v := t.images[i]
+			if a.previewRaster(t, v.Key) || t == current && v.Key.Page == t.pos.Page {
+				i++
+				continue
+			}
+			sum -= bitmapPixels(v.Bitmap)
+			t.images = slices.Delete(t.images, i, i+1)
+		}
+		for len(t.imageOrder) > 1 && sum > limit {
+			sum -= evictEbookImage(t)
 		}
 	}
 }

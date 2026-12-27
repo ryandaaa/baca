@@ -21,6 +21,7 @@ type pageItem struct {
 }
 type Tab struct {
 	ID           uint64
+	lastFocus    uint64
 	pos          Position
 	book         *reader.Book
 	loading      bool
@@ -80,6 +81,7 @@ type App struct {
 	tabs                                 []*Tab
 	active                               int
 	serial                               uint64
+	focusSerial                          uint64
 	expanded                             map[string]bool
 	folderCache                          map[string][]explorerEntry
 	folderScan                           folderScanner
@@ -162,6 +164,8 @@ func (a *App) focus(t *Tab) {
 	for i, x := range a.tabs {
 		if t == x {
 			a.active = i
+			a.touchTab(t)
+			a.trimImages()
 			a.documentJobs.pump()
 			a.settings = false
 			a.refresh()
@@ -169,8 +173,15 @@ func (a *App) focus(t *Tab) {
 		}
 	}
 }
+func (a *App) touchTab(t *Tab) {
+	if t != nil {
+		a.focusSerial++
+		t.lastFocus = a.focusSerial
+	}
+}
 func (a *App) alive(t *Tab) bool { return slices.Contains(a.tabs, t) }
 func (a *App) togglePalette(category string) {
+	a.clearPreview()
 	a.palette = true
 	a.paletteStart = time.Now()
 	a.category = category
