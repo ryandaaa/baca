@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -112,6 +113,9 @@ func (w *limited) Write(p []byte) (int, error) {
 	return w.Buffer.Write(p)
 }
 func Command(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return commandWithFileLimit(ctx, name, 536870912, args...)
+}
+func commandWithFileLimit(ctx context.Context, name string, fileLimit int64, args ...string) ([]byte, error) {
 	select {
 	case engineGate <- struct{}{}:
 		defer func() { <-engineGate }()
@@ -127,7 +131,7 @@ func Command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(child, p, args...)
 	if runtime.GOOS == "linux" {
 		if limit, e := exec.LookPath("prlimit"); e == nil {
-			cmd = exec.CommandContext(child, limit, append([]string{"--as=2147483648", "--fsize=536870912", "--cpu=40", "--", p}, args...)...)
+			cmd = exec.CommandContext(child, limit, append([]string{"--as=2147483648", "--fsize=" + strconv.FormatInt(fileLimit, 10), "--cpu=40", "--", p}, args...)...)
 		}
 	}
 	cmd.Env = append(os.Environ(), "WORDCRAFT_NO_PREFS=1", "WORDCRAFT_REGION=en-GB", "RUST_LOG=error")

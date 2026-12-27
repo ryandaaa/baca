@@ -28,14 +28,18 @@ func CheckedImage(data []byte) (image.Image, error) {
 	if e != nil {
 		return nil, e
 	}
-	if max(cfg.Width, cfg.Height) > bitmapSide {
-		scale := float64(bitmapSide) / float64(max(cfg.Width, cfg.Height))
-		w, h := max(1, int(float64(cfg.Width)*scale)), max(1, int(float64(cfg.Height)*scale))
+	return scaleRaster(im), nil
+}
+func scaleRaster(im image.Image) image.Image {
+	cfg := im.Bounds()
+	if max(cfg.Dx(), cfg.Dy()) > bitmapSide {
+		scale := float64(bitmapSide) / float64(max(cfg.Dx(), cfg.Dy()))
+		w, h := max(1, int(float64(cfg.Dx())*scale)), max(1, int(float64(cfg.Dy())*scale))
 		dst := image.NewRGBA(image.Rect(0, 0, w, h))
 		xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), im, im.Bounds(), draw.Src, nil)
-		im = dst
+		return dst
 	}
-	return im, nil
+	return im
 }
 
 // Rotate premultiplied RGBA pixels directly. Calling Image.At/Set through
@@ -80,32 +84,19 @@ func (b *Book) renderImage(ctx context.Context, page, dpi, rotation int) (image.
 	if page < 1 || page > b.Pages {
 		return nil, errors.New("Page out of range")
 	}
-	var data []byte
+	var im image.Image
 	var e error
 	if b.Format == "cbz" {
+		var data []byte
 		data, e = b.ReadEntryContext(ctx, b.Images[page-1], MaxEntry)
+		if e == nil {
+			im, e = CheckedImage(data)
+		}
 	} else if b.Reflow() {
 		return nil, errors.New("Reflowable section")
 	} else {
-		tmp, err := os.MkdirTemp("", "baca-page-")
-		if err != nil {
-			return nil, err
-		}
-		defer os.RemoveAll(tmp)
-		out := filepath.Join(tmp, "page.png")
-		_, e = Command(ctx, "pdfcraft-cli", "render", b.PDF, "--page", strconv.Itoa(page), "--dpi", strconv.Itoa(max(48, min(180, dpi))), "--out", out)
-		if e == nil {
-			st, err := os.Stat(out)
-			if err != nil || st.Size() > MaxEntry {
-				return nil, errors.New("Rendered page exceeds size limit")
-			}
-			data, e = os.ReadFile(out)
-		}
+		im, e = b.pdfImage(ctx, page, dpi)
 	}
-	if e != nil {
-		return nil, e
-	}
-	im, e := CheckedImage(data)
 	if e != nil {
 		return nil, e
 	}
@@ -118,6 +109,43 @@ func (b *Book) renderImage(ctx context.Context, page, dpi, rotation int) (image.
 	}
 	return im, nil
 }
+
+// PdfCraft's native PAM transport avoids a PNG encode/decode round trip.
+// A bounded parser validates raw pixels before allocation. PNG remains a
+// compatibility fallback for unusually large or unsupported engine output.
+func (b *Book) pdfImage(ctx context.Context, page, dpi int) (image.Image, error) {
+	tmp, e := os.MkdirTemp("", "baca-page-")
+	if e != nil {
+		return nil, e
+	}
+	defer os.RemoveAll(tmp)
+	dpi = max(48, min(180, dpi))
+	args := []string{"render", b.PDF, "--page", strconv.Itoa(page), "--dpi", strconv.Itoa(dpi), "--out"}
+	pam := filepath.Join(tmp, "page.pam")
+	if _, e = commandWithFileLimit(ctx, "pdfcraft-cli", MaxEntry, append(args, pam)...); e == nil {
+		if im, decodeErr := readPAMFile(pam); decodeErr == nil {
+			return scaleRaster(im), nil
+		}
+	}
+	_ = os.Remove(pam)
+	if e = ctx.Err(); e != nil {
+		return nil, e
+	}
+	out := filepath.Join(tmp, "page.png")
+	if _, e = Command(ctx, "pdfcraft-cli", append(args, out)...); e != nil {
+		return nil, e
+	}
+	st, e := os.Stat(out)
+	if e != nil || st.Size() > MaxEntry {
+		return nil, errors.New("Rendered page exceeds size limit")
+	}
+	data, e := os.ReadFile(out)
+	if e != nil {
+		return nil, e
+	}
+	return CheckedImage(data)
+}
+
 func (b *Book) Render(ctx context.Context, page, dpi, rotation int) (*ui.Bitmap, error) {
 	return b.RenderMode(ctx, page, dpi, rotation, false)
 }

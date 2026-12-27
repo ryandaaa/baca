@@ -20,19 +20,20 @@ type pageItem struct {
 	Pixels *image.RGBA
 }
 type Tab struct {
-	ID                        uint64
-	pos                       Position
-	book                      *reader.Book
-	loading                   bool
-	err                       string
-	ctx                       context.Context
-	cancel                    context.CancelFunc
-	renders                   map[pageKey]bool
-	renderErrors              map[pageKey]string
-	images                    []pageItem
-	cover                     *ui.Bitmap
-	texts                     []string
+	ID           uint64
+	pos          Position
+	book         *reader.Book
+	loading      bool
+	err          string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	renders      map[pageKey]bool
+	renderErrors map[pageKey]string
+	images       []pageItem
+	cover        *ui.Bitmap
+
 	passages                  []passagePage
+	passageBytes              int
 	indexDone                 bool
 	imageCache                map[string]*ui.Bitmap
 	imageOrder                []string
@@ -91,10 +92,14 @@ type App struct {
 	previewKey                           string
 	previewTab                           *Tab
 	documentJobs                         documentQueue
+	stateWriter                          *stateWriter
 	previewSlider                        float64
 	paletteScroll                        ui.ScrollState
 	paletteReveal                        bool
 	resultEpoch                          uint64
+	textEpoch                            uint64
+	passageSearch                        passageSearch
+	choiceTouched                        bool
 	resultCacheKey                       string
 	resultCache                          []Result
 	sidebarDrag                          bool
@@ -164,6 +169,7 @@ func (a *App) togglePalette(category string) {
 	a.category = category
 	a.query = ""
 	a.choice = 0
+	a.choiceTouched = false
 	a.paletteScroll.Y = 0
 	a.previewKey = ""
 	a.refresh()

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,19 +16,29 @@ type passagePage struct {
 }
 
 func preparePassages(texts []string) []passagePage {
+	return preparePassagesContext(context.Background(), texts)
+}
+func preparePassagesContext(ctx context.Context, texts []string) []passagePage {
 	out := make([]passagePage, len(texts))
 	for i, text := range texts {
-		normalized := strings.Join(strings.Fields(text), " ")
-		// Replace the raw page text (used only for availability checks) with
-		// the normalized version to avoid retaining two full copies.
-		texts[i] = normalized
-		out[i] = newPassage(normalized)
+		if ctx.Err() != nil {
+			return nil
+		}
+		// Only normalized original/folded strings are retained; the raw
+		// extraction is released when this worker finishes.
+		out[i] = newPassage(strings.Join(strings.Fields(text), " "))
 	}
 	return out
 }
-
+func passageSize(pages []passagePage) int {
+	n := 0
+	for _, p := range pages {
+		n += len(p.folded)
+	}
+	return n
+}
 func newPassage(text string) passagePage {
-	p := passagePage{text: text, folded: strings.ToLower(text)}
+	p := passagePage{text: text, folded: strings.ToLower(text), variableWidth: !utf8.ValidString(text)}
 	// Equal total byte counts alone are not sufficient: two width changes
 	// in opposite directions could cancel. Detect changed rune widths.
 	for _, r := range text {

@@ -20,7 +20,8 @@ func performanceSearchApp() *App {
 		for i := range pages {
 			pages[i] = text
 		}
-		a.tabs = append(a.tabs, &Tab{ID: uint64(j + 1), book: &reader.Book{Pages: len(pages)}, pos: Position{Title: fmt.Sprintf("Book %d", j+1)}, texts: pages, passages: preparePassages(pages)})
+		passages := preparePassages(pages)
+		a.tabs = append(a.tabs, &Tab{ID: uint64(j + 1), book: &reader.Book{Pages: len(pages)}, pos: Position{Title: fmt.Sprintf("Book %d", j+1)}, passages: passages, passageBytes: passageSize(passages)})
 	}
 	a.active = 0
 	a.category = "Passages"

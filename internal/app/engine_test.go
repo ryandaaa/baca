@@ -90,7 +90,7 @@ func TestNativeFormatMatrix(t *testing.T) {
 				}
 			}
 			if c.key != "CBZ" {
-				if len(tab.texts) == 0 || strings.TrimSpace(strings.Join(tab.texts, "")) == "" {
+				if tab.passageBytes == 0 {
 					t.Fatal("No extracted text")
 				}
 			}

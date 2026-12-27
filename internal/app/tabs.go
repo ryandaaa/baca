@@ -93,11 +93,13 @@ func (a *App) open(p string) {
 			}
 			a.scheduleDocument(t, jobIndex, nil, nil, func(jobCtx context.Context) func() {
 				texts, _ := book.Text(jobCtx)
-				passages := preparePassages(texts)
+				passages := preparePassagesContext(jobCtx, texts)
+				size := passageSize(passages)
 				return func() {
 					if a.alive(t) {
-						t.texts = texts
 						t.passages = passages
+						t.passageBytes = size
+						a.textEpoch++
 						t.indexDone = true
 						a.resultEpoch++
 						a.refresh()
@@ -122,6 +124,7 @@ func (a *App) closeTab(t *Tab) {
 	}
 	a.tabs = slices.Delete(a.tabs, idx, idx+1)
 	a.resultEpoch++
+	a.textEpoch++
 	if a.active == idx {
 		a.active = min(idx, len(a.tabs)-1)
 	} else if a.active > idx {
@@ -131,6 +134,7 @@ func (a *App) closeTab(t *Tab) {
 	a.refresh()
 }
 func (a *App) close() {
+	a.cancelPassageSearch()
 	a.documentJobs.stop()
 	for _, t := range a.tabs {
 		a.record(t)
@@ -142,6 +146,12 @@ func (a *App) close() {
 	a.tabs = nil
 	a.active = -1
 	a.save()
+	if a.stateWriter != nil {
+		if e := a.stateWriter.close(); e != nil {
+			a.message = e.Error()
+		}
+		a.stateWriter = nil
+	}
 }
 func (a *App) page(t *Tab, page int) {
 	if t == nil || t.book == nil {

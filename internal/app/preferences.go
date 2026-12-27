@@ -82,6 +82,7 @@ func (a *App) moveTab(from, to uint64) {
 		a.focus(current)
 	}
 	a.resultEpoch++
+	a.textEpoch++
 	a.refresh()
 }
 func (s Screen) toolbarSearch() {

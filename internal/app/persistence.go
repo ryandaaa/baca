@@ -2,19 +2,25 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"github.com/ryandaaa/baca/internal/reader"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 func newApp(dir string) *App {
 	a := &App{dir: dir, active: -1, expanded: map[string]bool{}, folderCache: map[string][]explorerEntry{}, State: State{Sidebar: 264, UIScale: 100, DefaultFont: 19, DefaultMeasure: 640, DefaultLine: 1.7, Annotations: map[string][]reader.Annotation{}}, category: "All"}
 	if dir != "" {
-		raw, e := os.ReadFile(filepath.Join(dir, "state.json"))
-		if e == nil && len(raw) < 16<<20 {
-			var state State
-			if json.Unmarshal(raw, &state) == nil {
-				a.State = state
+		if f, e := os.Open(filepath.Join(dir, "state.json")); e == nil {
+			raw, e := io.ReadAll(io.LimitReader(f, 16<<20))
+			_ = f.Close()
+			if e == nil && len(raw) < 16<<20 {
+				var state State
+				if json.Unmarshal(raw, &state) == nil {
+					a.State = state
+				}
 			}
 		}
 	}
@@ -47,30 +53,67 @@ func newApp(dir string) *App {
 	}
 	return a
 }
+
+// State snapshots own the mutable roots and reading-history slices.
+// Annotation maps are immutable after publication; edit operations install a
+// new map and replacement slice, so the writer can share the large geometry.
+func (a *App) stateSnapshot() State {
+	state := a.State
+	state.Roots = slices.Clone(state.Roots)
+	state.Recent = slices.Clone(state.Recent)
+	for i := range state.Recent {
+		state.Recent[i].Bookmarks = slices.Clone(state.Recent[i].Bookmarks)
+	}
+	return state
+}
 func (a *App) save() {
 	if a.dir == "" {
 		return
 	}
-	if e := os.MkdirAll(a.dir, 0700); e != nil {
-		a.message = e.Error()
+	if a.sync {
+		if e := writeState(a.dir, a.State); e != nil {
+			a.message = e.Error()
+		}
 		return
 	}
-	data, e := json.Marshal(a.State)
-	if e != nil {
-		return
+	if a.stateWriter == nil {
+		win := a.win
+		a.stateWriter = newStateWriter(func(s State) error { return writeState(a.dir, s) }, func() {
+			// MyGo documents Invalidate as safe from a goroutine and coalesced.
+			// No synchronous UI callback can deadlock a final state flush.
+			if win != nil {
+				win.Invalidate()
+			}
+		})
 	}
-	f, e := os.CreateTemp(a.dir, "state-*")
+	a.stateWriter.submit(a.stateSnapshot())
+}
+func writeState(dir string, state State) error {
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	data, e := json.Marshal(state)
 	if e != nil {
-		return
+		return e
+	}
+	if len(data) >= 16<<20 {
+		return errors.New("Reading state exceeds storage limit")
+	}
+	f, e := os.CreateTemp(dir, "state-*")
+	if e != nil {
+		return e
 	}
 	defer os.Remove(f.Name())
 	if _, e = f.Write(data); e != nil {
 		f.Close()
-		return
+		return e
 	}
-	f.Sync()
-	f.Close()
-	if e = os.Rename(f.Name(), filepath.Join(a.dir, "state.json")); e != nil {
-		a.message = e.Error()
+	if e = f.Sync(); e != nil {
+		f.Close()
+		return e
 	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, "state.json"))
 }

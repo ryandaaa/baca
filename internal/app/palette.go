@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -24,10 +25,21 @@ func (a *App) results() []Result {
 		return a.resultCache
 	}
 	a.resultCacheKey = key
-	a.resultCache = a.computeResults()
+	hits, async := a.searchPassageResults()
+	a.resultCache = a.computeResultsWith(hits, async)
+	if id := a.passageSearch.preserveID; id != "" {
+		for i, result := range a.resultCache {
+			if result.ID == id {
+				a.choice = i
+				break
+			}
+		}
+		a.passageSearch.preserveID = ""
+	}
 	return a.resultCache
 }
-func (a *App) computeResults() []Result {
+func (a *App) computeResults() []Result { return a.computeResultsWith(nil, false) }
+func (a *App) computeResultsWith(hits []passageHit, async bool) []Result {
 	q := strings.TrimSpace(a.query)
 	cat := a.category
 	if strings.HasPrefix(q, ">") {
@@ -59,20 +71,38 @@ func (a *App) computeResults() []Result {
 		}
 	}
 	if (cat == "All" || cat == "Passages") && low != "" {
-		for _, t := range a.tabs {
-			if t.book == nil {
-				continue
-			}
-			for i, p := range t.passages {
+		addHit := func(t *Tab, page int, title string) {
+			add(Result{ID: fmt.Sprintf("pass:%d:%d", t.ID, page-1), Group: t.pos.Title, Title: title, Detail: locationDetail(t, page), Format: t.pos.Format, Icon: "search", Tab: t, Page: page, Match: q})
+		}
+		if async {
+			for _, hit := range hits {
 				if len(r) >= 250 {
 					break
 				}
-				if x := p.snippet(low); x != "" {
-					add(Result{ID: fmt.Sprintf("pass:%d:%d", t.ID, i), Group: t.pos.Title, Title: x, Detail: locationDetail(t, i+1), Format: t.pos.Format, Icon: "search", Tab: t, Page: i + 1, Match: q})
+				for _, t := range a.tabs {
+					if t.ID == hit.tabID && t.book != nil {
+						addHit(t, hit.page, hit.title)
+						break
+					}
+				}
+			}
+		} else {
+			for _, t := range a.tabs {
+				if t.book == nil {
+					continue
+				}
+				for i, p := range t.passages {
+					if len(r) >= 250 {
+						break
+					}
+					if title := p.snippet(low); title != "" {
+						addHit(t, i+1, title)
+					}
 				}
 			}
 		}
 	}
+
 	if cat == "Bookmarks" || cat == "All" {
 		// Bookmarks survive closing tabs and reopening the application.
 		for path, marks := range a.Annotations {
@@ -222,6 +252,7 @@ func (s Screen) palette() {
 			in := ui.TextInput(c.Key("palette-query"), &a.query).Font("Onest").FontSize(21).Grow(1).Basis(0).Height(48).BorderWidth(0).Background(s.paper).TextColor(s.ink).Placeholder("Search books, passages or commands").PlaceholderColor(s.mut).Label("Search books, passages or commands").AutoFocus()
 			if in.Changed() {
 				a.choice = 0
+				a.choiceTouched = false
 				a.previewKey = ""
 				a.paletteScroll.Y = 0
 				res = a.results()
@@ -229,10 +260,12 @@ func (s Screen) palette() {
 			if len(res) > 0 {
 				if c.Shortcut(0, ui.KeyDown) {
 					a.choice = (a.choice + 1) % len(res)
+					a.choiceTouched = true
 					a.paletteReveal = true
 				}
 				if c.Shortcut(0, ui.KeyUp) {
 					a.choice = (a.choice + len(res) - 1) % len(res)
+					a.choiceTouched = true
 					a.paletteReveal = true
 				}
 				a.choice = max(0, min(a.choice, len(res)-1))
@@ -254,14 +287,20 @@ func (s Screen) palette() {
 				}
 			})
 			if a.query != "" {
-				s.icon("Clear search", "x", false, func() { a.query = ""; a.choice = 0; a.previewKey = "" })
+				s.icon("Clear search", "x", false, func() { a.query = ""; a.choice = 0; a.choiceTouched = false; a.previewKey = "" })
 			}
 			s.icon("Close command palette", "x", false, func() { a.palette = false })
 		})
 		ui.Row(c).Height(55).Shrink(0).Gap(4).Padding(0, 20).AlignItems(ui.Center).Children(func() {
 			for _, cat := range []string{"All", "Books", "Passages", "Bookmarks", "Commands"} {
 				cat := cat
-				s.button(cat, a.category == cat, func() { a.category = cat; a.choice = 0; a.previewKey = ""; a.paletteScroll.Y = 0 }).Height(32)
+				s.button(cat, a.category == cat, func() {
+					a.category = cat
+					a.choice = 0
+					a.choiceTouched = false
+					a.previewKey = ""
+					a.paletteScroll.Y = 0
+				}).Height(32)
 			}
 		})
 		s.lineH()
@@ -270,7 +309,9 @@ func (s Screen) palette() {
 			ui.Column(c).Width(lw).Shrink(0).Padding(10, 14).Children(func() {
 				if len(res) == 0 {
 					msg := "No matches"
-					if a.category == "Passages" && a.query == "" {
+					if a.passageSearchPending() {
+						msg = "Searching open books…"
+					} else if a.category == "Passages" && a.query == "" {
 						msg = "Search text in open books"
 					} else if a.category == "Passages" {
 						for _, t := range a.tabs {
@@ -292,7 +333,7 @@ func (s Screen) palette() {
 								ui.Row(c).Height(32).Padding(0, 13).AlignItems(ui.Center).Children(func() { s.mutText(r.Group, 12) })
 							}
 							selected := i == a.choice
-							row := ui.Row(c.Key("result:"+r.ID)).Height(56).Radius(11).Padding(0, 13).AlignItems(ui.Center).Gap(13).Label("Result " + r.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.choice = i; a.selectResult(r); c.Invalidate() })
+							row := ui.Row(c.Key("result:"+r.ID)).Height(56).Radius(11).Padding(0, 13).AlignItems(ui.Center).Gap(13).Label("Result " + r.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.choice = i; a.choiceTouched = true; a.selectResult(r); c.Invalidate() })
 							if selected {
 								if a.paletteReveal {
 									row.ScrollIntoView()
@@ -304,6 +345,7 @@ func (s Screen) palette() {
 							}
 							if row.DoubleClicked() {
 								a.choice = i
+								a.choiceTouched = true
 								a.selectResult(r)
 								a.execute(r)
 							}
@@ -395,14 +437,11 @@ func (s Screen) preview(r Result, width, height float32) {
 			ui.Column(c).Width(width).Height(max(120, height)).Padding(22).Gap(14).Background(s.paper).Radius(3).Clip().Shadow(0, 6, 16, 0, ui.RGBA(0, 0, 0, .08)).Children(func() {
 				s.mutText(t.pos.Title, 12)
 				ui.Text(c, ch.Title).Font("Onest Bold").FontSize(23).TextColor(s.ink)
-				text := ch.Text
-				if r.Match != "" {
-					if e := snippet(text, r.Match); e != "" {
-						text = e + "\n\n" + text
+				text := truncateUTF8(ch.Text, 2800)
+				if r.Match != "" && p <= len(t.passages) {
+					if excerpt := t.passages[p-1].snippet(strings.ToLower(r.Match)); excerpt != "" {
+						text = truncateUTF8(excerpt+"\n\n"+text, 2800)
 					}
-				}
-				if len(text) > 2800 {
-					text = text[:2800]
 				}
 				s.highlight(text, r.Match, float32(font)*.78).LineHeight(1.6)
 			})
@@ -466,28 +505,37 @@ func (s Screen) highlight(text, query string, size float32) ui.Element {
 	if query == "" {
 		return ui.Text(s.c, text).Font("Onest").FontSize(size).TextColor(s.ink)
 	}
-	lower := strings.ToLower(text)
+	p := newPassage(text)
 	q := strings.ToLower(query)
-	if len(lower) != len(text) {
-		return ui.Text(s.c, text).Font("Onest").FontSize(size).TextColor(s.ink)
-	}
 	var spans []ui.Span
-	offset := 0
+	foldedOffset, originalOffset := 0, 0
 	for len(spans) < 160 {
-		idx := strings.Index(lower[offset:], q)
+		idx := strings.Index(p.folded[foldedOffset:], q)
 		if idx < 0 {
 			break
 		}
-		idx += offset
+		idx += foldedOffset
 		end := idx + len(q)
-		if idx > offset {
-			spans = append(spans, ui.Span{Text: text[offset:idx]})
+		lo, hi := p.mapFoldedOffset(idx), p.mapFoldedOffset(end)
+		if lo > originalOffset {
+			spans = append(spans, ui.Span{Text: text[originalOffset:lo]})
 		}
-		spans = append(spans, ui.Span{Text: text[idx:end], Background: ui.Hex("#ffe6a1"), Color: ui.Hex("#302916"), Radius: 2})
-		offset = end
+		spans = append(spans, ui.Span{Text: text[lo:hi], Background: ui.Hex("#ffe6a1"), Color: ui.Hex("#302916"), Radius: 2})
+		foldedOffset, originalOffset = end, hi
 	}
-	if offset < len(text) {
-		spans = append(spans, ui.Span{Text: text[offset:]})
+	if originalOffset < len(text) {
+		spans = append(spans, ui.Span{Text: text[originalOffset:]})
 	}
+
 	return ui.RichText(s.c, spans...).Font("Onest").FontSize(size).TextColor(s.ink)
+}
+
+func truncateUTF8(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n]
 }
