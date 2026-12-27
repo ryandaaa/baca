@@ -1,0 +1,148 @@
+package reader
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"github.com/egoist/mygo/ui"
+	xdraw "golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
+	"image"
+	"image/draw"
+	_ "image/jpeg"
+	_ "image/png"
+	"os"
+	"path/filepath"
+	"strconv"
+)
+
+func CheckedImage(data []byte) (image.Image, error) {
+	cfg, _, e := image.DecodeConfig(bytes.NewReader(data))
+	if e != nil {
+		return nil, e
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return nil, errors.New("Image exceeds pixel limit")
+	}
+	im, _, e := image.Decode(bytes.NewReader(data))
+	if e != nil {
+		return nil, e
+	}
+	if max(cfg.Width, cfg.Height) > bitmapSide {
+		scale := float64(bitmapSide) / float64(max(cfg.Width, cfg.Height))
+		w, h := max(1, int(float64(cfg.Width)*scale)), max(1, int(float64(cfg.Height)*scale))
+		dst := image.NewRGBA(image.Rect(0, 0, w, h))
+		xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), im, im.Bounds(), draw.Src, nil)
+		im = dst
+	}
+	return im, nil
+}
+func rotateImage(src image.Image, angle int) image.Image {
+	angle = ((angle % 360) + 360) % 360
+	if angle == 0 {
+		return src
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	var dst *image.RGBA
+	if angle == 180 {
+		dst = image.NewRGBA(image.Rect(0, 0, w, h))
+	} else {
+		dst = image.NewRGBA(image.Rect(0, 0, h, w))
+	}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			var xx, yy int
+			switch angle {
+			case 90:
+				xx, yy = h-1-y, x
+			case 180:
+				xx, yy = w-1-x, h-1-y
+			default:
+				xx, yy = y, w-1-x
+			}
+			dst.Set(xx, yy, src.At(b.Min.X+x, b.Min.Y+y))
+		}
+	}
+	return dst
+}
+func (b *Book) renderImage(ctx context.Context, page, dpi, rotation int) (image.Image, error) {
+	if page < 1 || page > b.Pages {
+		return nil, errors.New("Page out of range")
+	}
+	var data []byte
+	var e error
+	if b.Format == "cbz" {
+		data, e = b.ReadEntry(b.Images[page-1], MaxEntry)
+	} else if b.Reflow() {
+		return nil, errors.New("Reflowable section")
+	} else {
+		tmp, err := os.MkdirTemp("", "baca-page-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(tmp)
+		out := filepath.Join(tmp, "page.png")
+		_, e = Command(ctx, "pdfcraft-cli", "render", b.PDF, "--page", strconv.Itoa(page), "--dpi", strconv.Itoa(max(48, min(180, dpi))), "--out", out)
+		if e == nil {
+			st, err := os.Stat(out)
+			if err != nil || st.Size() > MaxEntry {
+				return nil, errors.New("Rendered page exceeds size limit")
+			}
+			data, e = os.ReadFile(out)
+		}
+	}
+	if e != nil {
+		return nil, e
+	}
+	im, e := CheckedImage(data)
+	if e != nil {
+		return nil, e
+	}
+	im = rotateImage(im, rotation)
+	// Ensure the bitmap owns a stable, zero-origin RGBA buffer.
+	if _, ok := im.(*image.RGBA); !ok {
+		r := image.NewRGBA(image.Rect(0, 0, im.Bounds().Dx(), im.Bounds().Dy()))
+		draw.Draw(r, r.Bounds(), im, im.Bounds().Min, draw.Src)
+		im = r
+	}
+	return im, nil
+}
+func (b *Book) Render(ctx context.Context, page, dpi, rotation int) (*ui.Bitmap, error) {
+	return b.RenderMode(ctx, page, dpi, rotation, false)
+}
+func (b *Book) RenderMode(ctx context.Context, page, dpi, rotation int, invert bool) (*ui.Bitmap, error) {
+	im, e := b.renderImage(ctx, page, dpi, rotation)
+	if e != nil {
+		return nil, e
+	}
+	if invert {
+		im = invertImage(im)
+	}
+	return ui.NewBitmap(im), nil
+}
+
+func (b *Book) Cover(ctx context.Context) (image.Image, error) {
+	var im image.Image
+	var e error
+	if b.Reflow() {
+		if b.CoverPath == "" {
+			return nil, nil
+		}
+		data, err := b.ReadEntry(b.CoverPath, MaxEntry)
+		if err != nil {
+			return nil, err
+		}
+		im, e = CheckedImage(data)
+	} else {
+		im, e = b.renderImage(ctx, 1, 48, 0)
+	}
+	if e != nil || im == nil {
+		return nil, e
+	}
+	w, h := im.Bounds().Dx(), im.Bounds().Dy()
+	scale := min(1, float64(320)/float64(max(w, h)))
+	thumb := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))))
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), im, im.Bounds(), draw.Src, nil)
+	return thumb, nil
+}

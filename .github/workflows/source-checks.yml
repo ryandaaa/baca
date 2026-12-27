@@ -1,0 +1,43 @@
+name: Source checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 fonts-dejavu-core poppler-utils
+      - name: Pinned document engines
+        run: python3 packaging/fetch-engines.py
+      - name: Unit and native UI regression
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+      - name: Debian build and package smoke
+        run: |
+          bash packaging/debian.sh
+          dpkg-deb -x dist/*.deb .build/smoke
+          .build/smoke/usr/lib/baca/baca --version
+          .build/smoke/usr/lib/baca/baca --verify-file "fixtures/Books/Field-guides/Reading the Sky.pdf"
+          .build/smoke/usr/lib/baca/baca --verify-file "fixtures/Documents/River crossings.docx"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baca-linux-amd64
+          path: dist/

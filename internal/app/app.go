@@ -1,0 +1,153 @@
+package app
+
+import (
+	"context"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/ryandaaa/baca/internal/reader"
+	"slices"
+	"time"
+)
+
+type pageKey struct {
+	Page, DPI, Rotation int
+	Invert              bool
+}
+type pageItem struct {
+	Key    pageKey
+	Bitmap *ui.Bitmap
+}
+type Tab struct {
+	ID                   uint64
+	pos                  Position
+	book                 *reader.Book
+	loading              bool
+	err                  string
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	renders              map[pageKey]bool
+	renderErrors         map[pageKey]string
+	images               []pageItem
+	cover                *ui.Bitmap
+	texts                []string
+	indexDone            bool
+	imageCache           map[string]*ui.Bitmap
+	outline              bool
+	outlineMode          string
+	spread, rtl, fitPage bool
+	scroll               ui.ScrollState
+	pageInput            string
+	jump                 bool
+	pageStep             float32
+	viewCacheLimit       int
+	jumpOffset           float32
+	chapterList          ui.ListState
+	chapterJump          bool
+	words                map[int]*reader.TextLayer
+	wordLoading          map[int]bool
+	selection            TextSelection
+	selecting            bool
+	zoomExact            float32
+	zoomPending          bool
+	fontZoomExact        float32
+}
+type explorerEntry struct {
+	Path, Label string
+	Folder      bool
+	Depth       int
+}
+type App struct {
+	State
+	dir                                  string
+	win                                  *mygo.Window
+	tabs                                 []*Tab
+	active                               int
+	serial                               uint64
+	expanded                             map[string]bool
+	folderCache                          map[string][]explorerEntry
+	explorerQuery, recentQuery           string
+	showExplorerSearch, showRecentSearch bool
+	palette                              bool
+	query, category                      string
+	choice, previewPage                  int
+	previewKey                           string
+	previewSlider                        float64
+	paletteScroll                        ui.ScrollState
+	paletteReveal                        bool
+	resultEpoch                          uint64
+	resultCacheKey                       string
+	resultCache                          []Result
+	sidebarDrag                          bool
+	settings, full                       bool
+	message                              string
+	coverKey                             string
+	lastCover                            *ui.Bitmap
+	sync                                 bool
+	settingsSection                      string
+	chromeKey                            string
+	toolbarQuery                         string
+	searchHintStart                      time.Time
+	paletteStart                         time.Time
+}
+
+func (a *App) refresh() {
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+func (a *App) dispatch(f func()) {
+	if a.sync {
+		f()
+	} else {
+		mygo.RunOnMain(f)
+	}
+}
+func (a *App) work(f func()) {
+	if a.sync {
+		f()
+	} else {
+		go f()
+	}
+}
+func (a *App) current() *Tab {
+	if a.active >= 0 && a.active < len(a.tabs) {
+		return a.tabs[a.active]
+	}
+	return nil
+}
+func (a *App) find(path string) *Tab {
+	for _, t := range a.tabs {
+		if t.pos.Path == path {
+			return t
+		}
+	}
+	return nil
+}
+func (a *App) focus(t *Tab) {
+	for i, x := range a.tabs {
+		if t == x {
+			a.active = i
+			a.settings = false
+			a.refresh()
+			return
+		}
+	}
+}
+func (a *App) alive(t *Tab) bool { return slices.Contains(a.tabs, t) }
+func (a *App) togglePalette(category string) {
+	a.palette = true
+	a.paletteStart = time.Now()
+	a.category = category
+	a.query = ""
+	a.choice = 0
+	a.paletteScroll.Y = 0
+	a.previewKey = ""
+	a.refresh()
+}
+func (a *App) fullscreen() {
+	a.full = !a.full
+	if a.win != nil {
+		a.win.SetFullScreen(a.full)
+	}
+	a.refresh()
+}

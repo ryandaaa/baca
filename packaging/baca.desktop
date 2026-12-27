@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Baca
+Comment=Read documents and ebooks
+Exec=baca %F
+Icon=baca
+Terminal=false
+Type=Application
+Categories=Office;Viewer;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;application/x-cbz;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/rtf;text/plain;text/markdown;text/html;application/x-tex;
+StartupNotify=true

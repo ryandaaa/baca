@@ -1,0 +1,8 @@
+*.pdf binary
+*.doc binary
+*.docx binary
+*.odt binary
+*.epub binary
+*.cbz binary
+*.ttf binary
+internal/app/fonts/OFL.txt -whitespace
