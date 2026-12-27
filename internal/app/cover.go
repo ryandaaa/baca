@@ -145,18 +145,46 @@ func (a *App) generateCover(t *Tab) {
 	}
 }
 
+func bitmapPixels(bm *ui.Bitmap) int64 {
+	if bm == nil {
+		return 0
+	}
+	w, h := bm.Size()
+	return int64(w) * int64(h)
+}
+func evictRaster(t *Tab) int64 {
+	if len(t.images) == 0 {
+		return 0
+	}
+	n := bitmapPixels(t.images[0].Bitmap)
+	t.images[0] = pageItem{}
+	t.images = t.images[1:]
+	return n
+}
+func evictEbookImage(t *Tab) int64 {
+	if len(t.imageOrder) == 0 {
+		return 0
+	}
+	key := t.imageOrder[0]
+	n := bitmapPixels(t.imageCache[key])
+	delete(t.imageCache, key)
+	t.imageOrder[0] = ""
+	t.imageOrder = t.imageOrder[1:]
+	return n
+}
+
+// One decoded-pixel budget across all document tabs and ebook pictures.
+// Prioritize the active document's recently displayed pages and images.
 func (a *App) trimImages() {
-	// Cap decoded page storage across all tabs, keeping current tab's most recent images.
 	const budget int64 = 24_000_000
-	sum := int64(0)
+	var sum int64
 	for _, t := range a.tabs {
 		for _, v := range t.images {
-			w, h := v.Bitmap.Size()
-			sum += int64(w) * int64(h)
+			sum += bitmapPixels(v.Bitmap)
 		}
-	}
-	if sum <= budget {
-		return
+		for _, bm := range t.imageCache {
+			sum += bitmapPixels(bm)
+		}
 	}
 	current := a.current()
 	for _, t := range a.tabs {
@@ -164,18 +192,18 @@ func (a *App) trimImages() {
 			continue
 		}
 		for len(t.images) > 0 && sum > budget {
-			w, h := t.images[0].Bitmap.Size()
-			sum -= int64(w) * int64(h)
-			t.images[0] = pageItem{}
-			t.images = t.images[1:]
+			sum -= evictRaster(t)
+		}
+		for len(t.imageOrder) > 0 && sum > budget {
+			sum -= evictEbookImage(t)
 		}
 	}
 	if current != nil {
 		for len(current.images) > 2 && sum > budget {
-			w, h := current.images[0].Bitmap.Size()
-			sum -= int64(w) * int64(h)
-			current.images[0] = pageItem{}
-			current.images = current.images[1:]
+			sum -= evictRaster(current)
+		}
+		for len(current.imageOrder) > 2 && sum > budget {
+			sum -= evictEbookImage(current)
 		}
 	}
 }

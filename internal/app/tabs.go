@@ -57,6 +57,10 @@ func (a *App) open(p string) {
 	a.refresh()
 	a.scheduleDocument(t, jobOpen, nil, nil, func(jobCtx context.Context) func() {
 		book, err := reader.OpenBook(jobCtx, abs)
+		var plan *ebookPlan
+		if book != nil && book.Reflow() {
+			plan = makeEbookPlan(book)
+		}
 		return func() {
 			if !a.alive(t) {
 				if book != nil {
@@ -71,6 +75,7 @@ func (a *App) open(p string) {
 				return
 			}
 			t.book = book
+			t.ebookPlan = plan
 			t.pos.Title = book.Title
 			t.pos.Author = book.Author
 			t.pos.Total = book.Pages
@@ -151,6 +156,9 @@ func (a *App) page(t *Tab, page int) {
 	t.jump = true
 	t.jumpOffset = 0
 	t.chapterJump = true
+	if t.book.Reflow() {
+		t.pos.EpubBlock = 0
+	}
 	t.selection = TextSelection{}
 	t.pageInput = fmt.Sprint(page)
 	a.record(t)

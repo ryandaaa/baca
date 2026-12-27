@@ -20,40 +20,50 @@ type pageItem struct {
 	Pixels *image.RGBA
 }
 type Tab struct {
-	ID                      uint64
-	pos                     Position
-	book                    *reader.Book
-	loading                 bool
-	err                     string
-	ctx                     context.Context
-	cancel                  context.CancelFunc
-	renders                 map[pageKey]bool
-	renderErrors            map[pageKey]string
-	images                  []pageItem
-	cover                   *ui.Bitmap
-	texts                   []string
-	passages                []passagePage
-	indexDone               bool
-	imageCache              map[string]*ui.Bitmap
-	outline                 bool
-	outlineMode             string
-	spread, rtl, fitPage    bool
-	scroll                  ui.ScrollState
-	pageInput               string
-	jump                    bool
-	pageStep                float32
-	viewCacheLimit          int
-	renderFirst, renderLast int
-	jumpOffset              float32
-	chapterList             ui.ListState
-	chapterJump             bool
-	words                   map[int]*reader.TextLayer
-	wordLoading             map[int]bool
-	selection               TextSelection
-	selecting               bool
-	zoomExact               float32
-	zoomPending             bool
-	fontZoomExact           float32
+	ID                        uint64
+	pos                       Position
+	book                      *reader.Book
+	loading                   bool
+	err                       string
+	ctx                       context.Context
+	cancel                    context.CancelFunc
+	renders                   map[pageKey]bool
+	renderErrors              map[pageKey]string
+	images                    []pageItem
+	cover                     *ui.Bitmap
+	texts                     []string
+	passages                  []passagePage
+	indexDone                 bool
+	imageCache                map[string]*ui.Bitmap
+	imageOrder                []string
+	imageLoading, imageErrors map[string]bool
+	imageWanted               map[string]uint64
+	imageGeometry             map[string]ebookImageSize
+	ebookEpoch                uint64
+	ebookPlan                 *ebookPlan
+	ebookPlaced               bool
+	ebookJumpTarget           int
+	ebookJumpHeld             bool
+	outline                   bool
+	outlineMode               string
+	outlineList               ui.ListState
+	spread, rtl, fitPage      bool
+	scroll                    ui.ScrollState
+	pageInput                 string
+	jump                      bool
+	pageStep                  float32
+	viewCacheLimit            int
+	renderFirst, renderLast   int
+	jumpOffset                float32
+	chapterList               ui.ListState
+	chapterJump               bool
+	words                     map[int]*reader.TextLayer
+	wordLoading               map[int]bool
+	selection                 TextSelection
+	selecting                 bool
+	zoomExact                 float32
+	zoomPending               bool
+	fontZoomExact             float32
 }
 type explorerEntry struct {
 	Path, Label, Root, Key string

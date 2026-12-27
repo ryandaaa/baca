@@ -13,6 +13,7 @@ type Position struct {
 	Bookmarks                                  []int
 	Paged                                      bool
 	PageOffset                                 float32
+	EpubBlock                                  int `json:",omitempty"`
 }
 type State struct {
 	InvertMode                  string

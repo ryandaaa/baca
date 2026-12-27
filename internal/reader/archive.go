@@ -3,6 +3,7 @@ package reader
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -13,15 +14,15 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 func safeName(s string) bool {
 	return s != "" && !strings.Contains(s, "\\") && !strings.ContainsRune(s, 0) && !strings.HasPrefix(s, "/") && !strings.Contains(s, ":") && path.Clean(s) == strings.TrimSuffix(s, "/") && s != ".." && !strings.HasPrefix(s, "../")
 }
-func (b *Book) openArchive() error {
+func (b *Book) openArchive(ctx context.Context) error {
 	z, e := zip.OpenReader(b.Path)
 	if e != nil {
 		return e
@@ -33,6 +34,9 @@ func (b *Book) openArchive() error {
 	b.entries = map[string]*zip.File{}
 	var total uint64
 	for _, f := range z.File {
+		if e := ctx.Err(); e != nil {
+			return e
+		}
 		if !safeName(f.Name) || f.Mode()&os.ModeSymlink != 0 {
 			return errors.New("Unsafe archive entry")
 		}
@@ -49,22 +53,38 @@ func (b *Book) openArchive() error {
 		b.entries[f.Name] = f
 	}
 	if b.Format == "cbz" {
+		type namedImage struct{ name, key string }
+		var images []namedImage
 		for n := range b.entries {
+			if e := ctx.Err(); e != nil {
+				return e
+			}
 			switch Extension(n) {
 			case "jpg", "jpeg", "png", "webp":
 				if !strings.HasPrefix(path.Base(n), ".") && !strings.HasPrefix(n, "__MACOSX/") {
-					b.Images = append(b.Images, n)
+					images = append(images, namedImage{n, naturalKey(n)})
 				}
 			}
 		}
-		sort.Slice(b.Images, func(i, j int) bool { return naturalKey(b.Images[i]) < naturalKey(b.Images[j]) })
+		// Compute natural numeric order once per entry, not once per
+		// comparison. Ties use the full name for deterministic ordering.
+		slices.SortFunc(images, func(a, b namedImage) int {
+			if c := strings.Compare(a.key, b.key); c != 0 {
+				return c
+			}
+			return strings.Compare(a.name, b.name)
+		})
+		b.Images = make([]string, len(images))
+		for i, im := range images {
+			b.Images[i] = im.name
+		}
 		b.Pages = len(b.Images)
 		if b.Pages == 0 {
 			return errors.New("No supported images in comic archive")
 		}
 		return nil
 	}
-	return b.epub()
+	return b.epub(ctx)
 }
 
 var digits = regexp.MustCompile("[0-9]+")
@@ -78,6 +98,24 @@ func naturalKey(s string) string {
 	})
 }
 func (b *Book) ReadEntry(n string, limit int64) ([]byte, error) {
+	return b.ReadEntryContext(context.Background(), n, limit)
+}
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if e := r.ctx.Err(); e != nil {
+		return 0, e
+	}
+	return r.reader.Read(p)
+}
+func (b *Book) ReadEntryContext(ctx context.Context, n string, limit int64) ([]byte, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
 	f, ok := b.entries[n]
 	if !ok {
 		return nil, fmt.Errorf("Missing archive entry %s", n)
@@ -90,7 +128,7 @@ func (b *Book) ReadEntry(n string, limit int64) ([]byte, error) {
 		return nil, e
 	}
 	defer r.Close()
-	p, e := io.ReadAll(io.LimitReader(r, limit+1))
+	p, e := io.ReadAll(io.LimitReader(contextReader{ctx, r}, limit+1))
 	if int64(len(p)) > limit {
 		return nil, errors.New("Entry exceeds size limit")
 	}
@@ -107,8 +145,8 @@ func resolveHref(base, href string) string {
 	}
 	return p
 }
-func (b *Book) epub() error {
-	p, e := b.ReadEntry("META-INF/container.xml", 1<<20)
+func (b *Book) epub(ctx context.Context) error {
+	p, e := b.ReadEntryContext(ctx, "META-INF/container.xml", 1<<20)
 	if e != nil {
 		return e
 	}
@@ -121,12 +159,12 @@ func (b *Book) epub() error {
 		return errors.New("Invalid EPUB container")
 	}
 	opf := c.Root[0].File
-	p, e = b.ReadEntry(opf, 2<<20)
+	p, e = b.ReadEntryContext(ctx, opf, 2<<20)
 	if e != nil {
 		return e
 	}
 	if _, ok := b.entries["META-INF/encryption.xml"]; ok { // Only standard obfuscated fonts are harmless, but encrypted books must fail closed.
-		x, _ := b.ReadEntry("META-INF/encryption.xml", 1<<20)
+		x, _ := b.ReadEntryContext(ctx, "META-INF/encryption.xml", 1<<20)
 		if !bytes.Contains(x, []byte("http://www.idpf.org/2008/embedding")) || bytes.Contains(x, []byte("aes")) {
 			return errors.New("Encrypted EPUB not supported")
 		}
@@ -181,7 +219,7 @@ func (b *Book) epub() error {
 		if n == "" {
 			continue
 		}
-		raw, e := b.ReadEntry(n, 4<<20)
+		raw, e := b.ReadEntryContext(ctx, n, 4<<20)
 		if e != nil {
 			return e
 		}
@@ -189,7 +227,7 @@ func (b *Book) epub() error {
 		if total > maxText {
 			return errors.New("EPUB text exceeds limit")
 		}
-		ch, e := chapter(n, raw)
+		ch, e := chapterContext(ctx, n, raw)
 		if e != nil {
 			return e
 		}
@@ -205,7 +243,10 @@ func (b *Book) epub() error {
 	return nil
 }
 func chapter(n string, data []byte) (Chapter, error) {
-	root, e := html.Parse(bytes.NewReader(data))
+	return chapterContext(context.Background(), n, data)
+}
+func chapterContext(ctx context.Context, n string, data []byte) (Chapter, error) {
+	root, e := html.Parse(contextReader{ctx, bytes.NewReader(data)})
 	ch := Chapter{Path: n}
 	if e != nil {
 		return ch, e
@@ -225,11 +266,15 @@ func chapter(n string, data []byte) (Chapter, error) {
 	}
 	var walk func(*html.Node)
 	walk = func(x *html.Node) {
+		if ctx.Err() != nil {
+			return
+		}
 		if x.Type == html.TextNode {
-			if len(x.Data) > 0 && unicode.IsSpace([]rune(x.Data)[0]) && buf.Len() > 0 && !strings.HasSuffix(buf.String(), " ") {
+			first, _ := utf8.DecodeRuneInString(x.Data)
+			if len(x.Data) > 0 && unicode.IsSpace(first) && buf.Len() > 0 && !strings.HasSuffix(buf.String(), " ") {
 				buf.WriteByte(' ')
 			}
-			buf.WriteString(strings.Join(strings.FieldsFunc(x.Data, unicode.IsSpace), " "))
+			buf.WriteString(strings.Join(strings.Fields(x.Data), " "))
 			if strings.HasSuffix(x.Data, " ") {
 				buf.WriteByte(' ')
 			}
@@ -270,6 +315,9 @@ func chapter(n string, data []byte) (Chapter, error) {
 		}
 	}
 	walk(root)
+	if e := ctx.Err(); e != nil {
+		return Chapter{}, e
+	}
 	flush("p")
 	ch.Text = textBuf.String()
 	return ch, nil

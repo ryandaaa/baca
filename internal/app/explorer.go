@@ -90,9 +90,15 @@ func (a *App) children(p string) []explorerEntry {
 }
 func (a *App) setExpanded(path string, expanded bool) {
 	a.expanded[path] = expanded
-	delete(a.folderCache, path)
-	a.treeValid = false
-	a.refresh()
+	if !expanded {
+		// Dropping hidden descendant caches prevents repeatedly visiting
+		// large disjoint folders from retaining all their listings.
+		a.refreshExplorerFolder(path)
+	} else {
+		delete(a.folderCache, path)
+		a.treeValid = false
+		a.refresh()
+	}
 }
 func (a *App) tree() []explorerEntry {
 	q := strings.ToLower(strings.TrimSpace(a.explorerQuery))
@@ -104,8 +110,10 @@ func (a *App) tree() []explorerEntry {
 			return a.filteredTree
 		}
 	} else {
+		clear(a.treeRows)
 		a.treeRows = a.treeRows[:0]
 		a.treeFilter = ""
+		clear(a.filteredTree)
 		a.filteredTree = nil
 	}
 	if !a.treeValid {
@@ -135,6 +143,7 @@ func (a *App) tree() []explorerEntry {
 		return a.treeRows
 	}
 	a.treeFilter = q
+	clear(a.filteredTree)
 	a.filteredTree = a.filteredTree[:0]
 	for _, r := range a.treeRows {
 		if strings.Contains(strings.ToLower(r.Label), q) {

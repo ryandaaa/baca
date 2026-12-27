@@ -83,7 +83,7 @@ func (b *Book) renderImage(ctx context.Context, page, dpi, rotation int) (image.
 	var data []byte
 	var e error
 	if b.Format == "cbz" {
-		data, e = b.ReadEntry(b.Images[page-1], MaxEntry)
+		data, e = b.ReadEntryContext(ctx, b.Images[page-1], MaxEntry)
 	} else if b.Reflow() {
 		return nil, errors.New("Reflowable section")
 	} else {
@@ -181,7 +181,7 @@ func (b *Book) Cover(ctx context.Context) (image.Image, error) {
 		if b.CoverPath == "" {
 			return nil, nil
 		}
-		data, err := b.ReadEntry(b.CoverPath, MaxEntry)
+		data, err := b.ReadEntryContext(ctx, b.CoverPath, MaxEntry)
 		if err != nil {
 			return nil, err
 		}

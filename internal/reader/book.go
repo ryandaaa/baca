@@ -171,7 +171,7 @@ func OpenBook(ctx context.Context, p string) (b *Book, err error) {
 		}
 	}()
 	if b.Format == "epub" || b.Format == "cbz" {
-		err = b.openArchive()
+		err = b.openArchive(ctx)
 		if err != nil {
 			return nil, err
 		}

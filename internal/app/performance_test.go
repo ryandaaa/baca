@@ -153,3 +153,24 @@ func BenchmarkLargeOutlineFrame(b *testing.B) {
 		v.Frame()
 	}
 }
+
+// A heavily annotated local library: repeated page navigation should not
+// serialize and fsync all saved annotations on the UI thread.
+func BenchmarkSaveAnnotatedLibrary(b *testing.B) {
+	a := newApp(b.TempDir())
+	for i := 0; i < 100; i++ {
+		path := fmt.Sprintf("/synthetic/document-%d.pdf", i)
+		a.Recent = append(a.Recent, Position{Path: path, Title: fmt.Sprintf("Document %d", i), Page: 1, Total: 400, Bookmarks: []int{1, 2, 3, 4}})
+		for j := 0; j < 30; j++ {
+			a.Annotations[path] = append(a.Annotations[path], reader.Annotation{ID: int64(i*30 + j), Page: j + 1, Kind: "highlight", Quote: strings.Repeat("Synthetic annotated passage. ", 12), Fingerprint: "fake", Width: 612, Height: 792, Boxes: []reader.TextBox{{X0: 40, Y0: 50, X1: 200, Y1: 80}, {X0: 40, Y0: 90, X1: 300, Y1: 110}}})
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		a.Recent[0].Page = i%400 + 1
+		a.save()
+	}
+	b.StopTimer()
+	a.close()
+}
