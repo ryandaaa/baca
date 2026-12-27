@@ -132,7 +132,7 @@ func (s Screen) settings() {
 			ui.Column(c).Width(min(176, (s.w-s.sw)*.27)).Padding(12, 8, 12, 24).Gap(5).Justify(ui.Start).Children(func() {
 				for _, section := range sections {
 					section := section
-					s.button(section, a.settingsSection == section, func() { a.settingsSection = section }).FillWidth().Height(42)
+					s.menuItem(section, a.settingsSection == section, func() { a.settingsSection = section })
 				}
 			})
 			ui.Scroll(c.Key("preferences:" + a.settingsSection)).Grow(1).Basis(0).Scrollbars(false).Children(func() {
@@ -231,8 +231,8 @@ func (s Screen) settings() {
 									choice("Fit width", !t.fitPage, func() { t.fitPage = false; t.pos.Zoom = 100; t.zoomExact = 100; t.jump = true })
 								})
 								if t.book.Format == "cbz" {
-									choice("Two-page spread", t.spread, func() { t.spread = !t.spread })
-									choice("Right to left", t.rtl, func() { t.rtl = !t.rtl })
+									s.menuItem("Two-page spread", t.spread, func() { t.spread = !t.spread; a.save() })
+									s.menuItem("Right to left", t.rtl, func() { t.rtl = !t.rtl; a.save() })
 								}
 							})
 						}
@@ -248,7 +248,7 @@ func (s Screen) settings() {
 									s.icon("Remove "+path, "x", false, func() { a.Roots = slices.DeleteFunc(a.Roots, func(x string) bool { return x == path }); a.save() })
 								})
 							}
-							s.button("Add folder", true, func() { a.choose(true) })
+							s.button("Add folder", true, func() { a.choose(true) }).AlignSelf(ui.Start)
 						})
 					case "Shortcuts":
 						card("Keyboard", func() {
@@ -258,13 +258,13 @@ func (s Screen) settings() {
 						})
 					case "About":
 						card("Baca", func() {
-							s.text("0.1.0-dev3", 14)
+							s.text("0.1.0-dev4", 14)
 							s.mutText("PdfCraft 0.23.2   WordCraft 0.22.0   MyGo 0.11.1", 12)
 							s.button("GitHub", false, func() {
 								if !a.sync {
 									_ = mygo.Shell.OpenExternal("https://github.com/ryandaaa/baca")
 								}
-							})
+							}).AlignSelf(ui.Start)
 						})
 					}
 				})

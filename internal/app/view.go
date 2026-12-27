@@ -142,6 +142,24 @@ func (s Screen) button(label string, primary bool, run func()) ui.Element {
 	b.Children(func() { s.text(label, 13).TextColor(col) })
 	return b
 }
+
+// menuItem is a full-width navigation/action row rather than a centered button.
+func (s Screen) menuItem(label string, selected bool, run func()) ui.Element {
+	b := ui.Row(s.c.Key(label)).FillWidth().Height(42).Radius(10).Padding(0, 13).AlignItems(ui.Center).Justify(ui.Start).Label(label).Focusable().Cursor(ui.CursorPointer).OnClick(func() { run(); s.c.Invalidate(); s.a.refresh() })
+	if selected {
+		b.Background(s.ink)
+	} else if b.Hovered() {
+		b.Background(s.roll)
+	}
+	b.Children(func() {
+		color := s.ink
+		if selected {
+			color = s.base
+		}
+		s.text(label, 13).Grow(1).Basis(0).TextAlign(ui.Start).TextColor(color)
+	})
+	return b
+}
 func (s Screen) shortcuts() {
 	a, c := s.a, s.c
 	t := a.current()
@@ -214,7 +232,7 @@ func (s Screen) explorer() {
 			}
 		})
 		if a.showExplorerSearch && len(a.Roots) > 0 {
-			ui.TextInput(c.Key("explorer-filter"), &a.explorerQuery).Label("Filter Explorer").Placeholder("Find files").Font("Onest").FontSize(12).Height(32).Margin(4, 12).Background(s.paper).TextColor(s.ink).Border(1, s.line)
+			ui.TextInput(c.Key("explorer-filter"), &a.explorerQuery).Label("Filter Explorer").Placeholder("Find files").Font("Onest").FontSize(12).Height(32).Margin(4, 12).Radius(9).Background(s.paper).TextColor(s.ink).Border(1, s.line)
 		}
 		rows := a.tree()
 		if len(a.Roots) == 0 {
@@ -237,7 +255,7 @@ func (s Screen) explorer() {
 			for _, r := range rows {
 				r := r
 				active := a.current() != nil && a.current().pos.Path == r.Path
-				row := ui.Row(c.Key("tree:"+r.Path)).Height(38).AlignItems(ui.Center).Gap(4).Radius(5).Padding(0, 6).Label(r.Label).Cursor(ui.CursorPointer).Focusable().OnClick(func() {
+				row := ui.Row(c.Key("tree:"+r.Path)).Height(38).AlignItems(ui.Center).Gap(4).Radius(9).Padding(0, 6).Label(r.Label).Cursor(ui.CursorPointer).Focusable().OnClick(func() {
 					if r.Folder {
 						a.expanded[r.Path] = !a.expanded[r.Path]
 						delete(a.folderCache, r.Path)
@@ -281,7 +299,7 @@ func (s Screen) tabbar() {
 			s.icon("Show Explorer", "menu", false, func() { a.Collapsed = false; a.save() })
 		}
 		// Home always remains a tab.
-		home := ui.Row(c.Key("home-tab")).Height(51).Padding(0, 14).Gap(6).AlignItems(ui.Center).Label("Home").Cursor(ui.CursorPointer).Focusable().OnClick(func() {
+		home := ui.Row(c.Key("home-tab")).Height(40).Radius(10).Margin(0, 4).Padding(0, 12).Gap(6).AlignItems(ui.Center).Label("Home").Cursor(ui.CursorPointer).Focusable().OnClick(func() {
 			if t := a.current(); t != nil {
 				a.record(t)
 			}
@@ -297,7 +315,7 @@ func (s Screen) tabbar() {
 			ui.Row(c).Height(51).AlignItems(ui.Center).Children(func() {
 				for idx, t := range a.tabs {
 					idx, t := idx, t
-					v := ui.Row(c.Key(fmt.Sprintf("tab-%d", t.ID))).Width(162).Height(51).Shrink(0).Gap(4).Padding(0, 8, 0, 12).AlignItems(ui.Center).Label("Tab " + t.pos.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() {
+					v := ui.Row(c.Key(fmt.Sprintf("tab-%d", t.ID))).Width(162).Height(40).Radius(10).Margin(0, 2).Shrink(0).Gap(4).Padding(0, 8, 0, 12).AlignItems(ui.Center).Label("Tab " + t.pos.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() {
 						if old := a.current(); old != nil {
 							a.record(old)
 						}
@@ -320,7 +338,6 @@ func (s Screen) tabbar() {
 						s.text(t.pos.Title, 12).Grow(1).Basis(0)
 						s.icon("Close "+t.pos.Title, "x", false, func() { a.closeTab(t) })
 					})
-					ui.Column(c).Width(1).Height(26).Background(s.line)
 				}
 				s.icon("New tab", "plus", false, func() { a.choose(false) })
 			})
@@ -388,13 +405,13 @@ func (s Screen) home() {
 					}
 				})
 				if a.showRecentSearch && len(a.Recent) > 0 {
-					ui.TextInput(c.Key("recent-search"), &a.recentQuery).Placeholder("Search recent documents").Height(36).Font("Onest").Background(s.paper).TextColor(s.ink).Border(1, s.line)
+					ui.TextInput(c.Key("recent-search"), &a.recentQuery).Placeholder("Search recent documents").Height(36).Radius(9).Font("Onest").Background(s.paper).TextColor(s.ink).Border(1, s.line)
 				}
 				if len(a.Recent) == 0 {
 					s.mutText("No recent documents", 13)
 					return
 				}
-				ui.Row(c).Height(27).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Height(27).Padding(0, 10).AlignItems(ui.Center).Children(func() {
 					s.mutText("Title", 12).Grow(1)
 					s.mutText("Format", 12).Width(78)
 					s.mutText("Position", 12).Width(128)
@@ -409,7 +426,7 @@ func (s Screen) home() {
 							continue
 						}
 						s.lineH()
-						r := ui.Row(c.Key("recent:" + p.Path)).Height(48).AlignItems(ui.Center).Cursor(ui.CursorPointer).Focusable().Label("Open " + p.Title).OnClick(func() { a.open(p.Path); c.Invalidate() })
+						r := ui.Row(c.Key("recent:"+p.Path)).Height(48).Radius(9).Padding(0, 10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Focusable().Label("Open " + p.Title).OnClick(func() { a.open(p.Path); c.Invalidate() })
 						if r.Hovered() {
 							r.Background(s.roll)
 						}
@@ -488,7 +505,7 @@ func (s Screen) readerToolbar(t *Tab) {
 		if b.Reflow() {
 			s.text(fmt.Sprintf("Chapter %d of %d", num, b.Pages), 13)
 		} else {
-			in := ui.TextInput(c.Key(fmt.Sprintf("page-%d", t.ID)), &t.pageInput).Width(44).Height(30).Font("Onest").FontSize(13).Background(s.roll).BorderWidth(0).TextColor(s.ink).Label("Page number")
+			in := ui.TextInput(c.Key(fmt.Sprintf("page-%d", t.ID)), &t.pageInput).Width(44).Height(30).Radius(7).Font("Onest").FontSize(13).Background(s.roll).BorderWidth(0).TextColor(s.ink).Label("Page number")
 			in.OnSubmit(func() {
 				if n, e := strconv.Atoi(t.pageInput); e == nil {
 					a.page(t, n)
@@ -561,7 +578,7 @@ func (s Screen) outline(t *Tab, w float32) {
 				}
 				if t.outlineMode == "Marks" {
 					if len(a.marks(t)) > 0 && t.book.Format == "pdf" {
-						s.button("Export annotated PDF", false, func() { a.exportAnnotations(t) })
+						s.menuItem("Export annotated PDF", false, func() { a.exportAnnotations(t) })
 					}
 					return
 				}
@@ -580,7 +597,7 @@ func (s Screen) outline(t *Tab, w float32) {
 			for i, item := range list {
 				item := item
 				page := item.Page
-				r := ui.Row(c.Key(fmt.Sprintf("outline-%d-%d", page, i))).Height(37).Radius(6).Padding(0, 9).Gap(6).AlignItems(ui.Center).Label(item.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.page(t, page); c.Invalidate() })
+				r := ui.Row(c.Key(fmt.Sprintf("outline-%d-%d", page, i))).Height(37).Radius(9).Padding(0, 9).Gap(6).AlignItems(ui.Center).Label(item.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.page(t, page); c.Invalidate() })
 				if page == t.pos.Page {
 					r.Background(s.sel)
 				} else if r.Hovered() {

@@ -394,7 +394,7 @@ func (s Screen) preview(r Result, width, height float32) {
 	a, c := s.a, s.c
 	t := r.Tab
 	if t == nil || t.book == nil {
-		ui.Column(c).Grow(1).Basis(0).AlignItems(ui.Center).Justify(ui.Center).Gap(12).Children(func() {
+		ui.Column(c).Grow(1).Basis(0).AlignItems(ui.Start).Justify(ui.Start).Padding(12, 0).Gap(12).Children(func() {
 			s.bold(r.Title, 20)
 			if r.Detail != "" {
 				s.mutText(r.Detail, 13)

@@ -194,3 +194,36 @@ func TestPreferencesAndTabOrder(t *testing.T) {
 	v.Advance(40 * time.Millisecond)
 	shot(t, v, "Settings-reading")
 }
+
+func TestSettingsMenuRows(t *testing.T) {
+	fonts()
+	a := newApp(t.TempDir())
+	a.sync = true
+	defer a.close()
+	for _, dark := range []bool{false, true} {
+		a.Dark = dark
+		a.settings = true
+		a.settingsSection = "Appearance"
+		v := ui.NewTester(a.view, 1280, 800)
+		for _, section := range []string{"Reading", "Library", "Shortcuts", "About", "Appearance"} {
+			if err := v.Click(section); err != nil {
+				t.Fatalf("settings navigation %s: %v", section, err)
+			}
+			v.Advance(40 * time.Millisecond)
+			if a.settingsSection != section {
+				t.Fatalf("settings section = %s, want %s", a.settingsSection, section)
+			}
+			theme := "light"
+			if dark {
+				theme = "dark"
+			}
+			shot(t, v, "Menu-"+section+"-"+theme)
+		}
+		if err := v.Click("Close settings"); err != nil {
+			t.Fatal(err)
+		}
+		if a.settings {
+			t.Fatal("settings did not close")
+		}
+	}
+}

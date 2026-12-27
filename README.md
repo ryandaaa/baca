@@ -12,7 +12,7 @@ A native offline document and ebook reader from Rumpun Suite. Built in Go with M
 
 ## Debian
 
-Install the development preview with `sudo apt install ./baca_0.1.0~dev3_amd64.deb`.
+Install the development preview with `sudo apt install ./baca_0.1.0~dev4_amd64.deb`.
 The package bundles only the upstream command-line engines: PdfCraft **0.23.2** and WordCraft **0.22.0**. Poppler utilities provide the selectable word-position layer. Upstream release checksums are pinned in the fetch script.
 
 ## Build
