@@ -29,11 +29,11 @@ func (s Screen) outline(t *Tab, w float32) {
 		})
 		mode := t.outlineMode
 		var marks []reader.Annotation
-		if mode == "Marks" || mode == "Bookmarks" {
-			for _, m := range a.marks(t) {
-				if mode != "Bookmarks" || m.Kind == "bookmark" {
-					marks = append(marks, m)
-				}
+		if mode == "Marks" {
+			marks = a.marks(t)
+		} else if mode == "Bookmarks" {
+			if cache := a.cachedAnnotations(t); cache != nil {
+				marks = cache.bookmarks
 			}
 		}
 		pages := 0

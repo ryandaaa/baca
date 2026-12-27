@@ -20,7 +20,7 @@ type Screen struct {
 func (a *App) view(c *ui.Context) {
 	a.documentJobs.pump()
 	if !a.palette {
-		a.cancelPassageSearch()
+		a.releasePalette()
 	}
 	if a.stateWriter != nil {
 		if e := a.stateWriter.takeError(); e != nil {
@@ -63,7 +63,7 @@ func (a *App) view(c *ui.Context) {
 		s.sw = root.Animate("sidebar-width", target, 180*time.Millisecond)
 	}
 	if a.palette {
-		root.Blur(4)
+		root.Blur(4).Cache()
 	}
 	root.Children(func() {
 		if s.sw > 0 {

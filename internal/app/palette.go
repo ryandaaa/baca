@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"github.com/ryandaaa/baca/internal/reader"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,10 +28,12 @@ func (a *App) results() []Result {
 	a.resultCacheKey = key
 	hits, async := a.searchPassageResults()
 	a.resultCache = a.computeResultsWith(hits, async)
+	a.resultVersion++
 	if id := a.passageSearch.preserveID; id != "" {
 		for i, result := range a.resultCache {
 			if result.ID == id {
 				a.choice = i
+				a.paletteReveal = true
 				break
 			}
 		}
@@ -105,18 +108,24 @@ func (a *App) computeResultsWith(hits []passageHit, async bool) []Result {
 
 	if cat == "Bookmarks" || cat == "All" {
 		// Bookmarks survive closing tabs and reopening the application.
-		for path, marks := range a.Annotations {
-			path := path
-			for _, m := range marks {
+		for _, path := range slices.Sorted(maps.Keys(a.Annotations)) {
+			if len(r) >= 250 {
+				break
+			}
+			title := reader.TitleFor(path)
+			for _, m := range a.Annotations[path] {
+				if len(r) >= 250 {
+					break
+				}
 				m := m
-				if m.Kind != "bookmark" || len(m.Boxes) == 0 || !match(m.Quote+" "+reader.TitleFor(path)) {
+				if m.Kind != "bookmark" || len(m.Boxes) == 0 || !match(m.Quote+" "+title) {
 					continue
 				}
 				t := a.find(path)
 				if t != nil && t.book != nil && t.book.Fingerprint != m.Fingerprint {
 					continue
 				}
-				add(Result{ID: fmt.Sprintf("annotation:%d", m.ID), Group: "Bookmarks", Title: strings.Join(strings.Fields(m.Quote), " "), Detail: reader.TitleFor(path), Format: strings.ToUpper(reader.Extension(path)), Icon: "bookmark", Tab: t, Page: m.Page, Path: path, Run: func() {
+				add(Result{ID: fmt.Sprintf("annotation:%s:%d", path, m.ID), Group: "Bookmarks", Title: strings.Join(strings.Fields(m.Quote), " "), Detail: title, Format: strings.ToUpper(reader.Extension(path)), Icon: "bookmark", Tab: t, Page: m.Page, Path: path, Run: func() {
 					a.open(path)
 					if t := a.find(path); t != nil {
 						if t.book != nil {
@@ -131,7 +140,13 @@ func (a *App) computeResultsWith(hits []passageHit, async bool) []Result {
 		}
 
 		for _, p := range a.Recent {
+			if len(r) >= 250 {
+				break
+			}
 			for _, page := range p.Bookmarks {
+				if len(r) >= 250 {
+					break
+				}
 				p, page := p, page
 				if !match(p.Title + " " + fmt.Sprint(page)) {
 					continue
@@ -141,7 +156,7 @@ func (a *App) computeResultsWith(hits []passageHit, async bool) []Result {
 				if t != nil && t.book != nil {
 					title = t.book.Location(page)
 				}
-				add(Result{ID: "mark:" + p.Path + fmt.Sprint(page), Group: "Bookmarks", Title: title, Detail: p.Title, Format: p.Format, Icon: "bookmark", Tab: t, Path: p.Path, Page: page, Run: func() {
+				add(Result{ID: "mark:" + p.Path + "\x00" + fmt.Sprint(page), Group: "Bookmarks", Title: title, Detail: p.Title, Format: p.Format, Icon: "bookmark", Tab: t, Path: p.Path, Page: page, Run: func() {
 					a.open(p.Path)
 					if t := a.find(p.Path); t != nil {
 						if t.book != nil {
@@ -203,6 +218,46 @@ func (a *App) computeResultsWith(hits []passageHit, async bool) []Result {
 	}
 	return r
 }
+
+type paletteRow struct {
+	Result int
+	Label  string
+	Rank   int
+}
+
+func (a *App) groupedPaletteRows(res []Result) []paletteRow {
+	if a.paletteRowsVersion == a.resultVersion {
+		return a.paletteRows
+	}
+	a.paletteRowsVersion = a.resultVersion
+	a.paletteRows = make([]paletteRow, 0, len(res)+8)
+	a.paletteRowForResult = make([]int, 0, len(res))
+	group := ""
+	for i, r := range res {
+		if i == 0 || group != r.Group {
+			group = r.Group
+			a.paletteRows = append(a.paletteRows, paletteRow{Result: -1, Label: group, Rank: i})
+		}
+		a.paletteRowForResult = append(a.paletteRowForResult, len(a.paletteRows))
+		a.paletteRows = append(a.paletteRows, paletteRow{Result: i, Label: r.ID, Rank: i})
+	}
+	return a.paletteRows
+}
+
+func (a *App) releasePalette() {
+	a.cancelPassageSearch()
+	a.passageSearch.readyKey = ""
+	a.passageSearch.hits = nil
+	a.resultCacheKey = ""
+	a.resultCache = nil
+	a.paletteRows = nil
+	a.paletteRowForResult = nil
+	a.paletteList = ui.ListState{}
+	a.previewTab = nil
+	a.previewKey = ""
+	a.paletteReveal = false
+}
+
 func (a *App) selectResult(r Result) {
 	a.previewTab = r.Tab
 	if r.ID != a.previewKey {
@@ -218,7 +273,9 @@ func (a *App) execute(r Result) {
 		a.refresh()
 		return
 	}
-	if r.Tab != nil && a.alive(r.Tab) {
+	if strings.HasPrefix(r.ID, "annotation:") && r.Run != nil && a.previewPage == r.Page {
+		r.Run()
+	} else if r.Tab != nil && a.alive(r.Tab) {
 		a.focus(r.Tab)
 		a.page(r.Tab, max(1, a.previewPage))
 	} else if r.Run != nil {
@@ -254,7 +311,7 @@ func (s Screen) palette() {
 				a.choice = 0
 				a.choiceTouched = false
 				a.previewKey = ""
-				a.paletteScroll.Y = 0
+				a.paletteList.ScrollTo(0, ui.Start)
 				res = a.results()
 			}
 			if len(res) > 0 {
@@ -287,7 +344,13 @@ func (s Screen) palette() {
 				}
 			})
 			if a.query != "" {
-				s.icon("Clear search", "x", false, func() { a.query = ""; a.choice = 0; a.choiceTouched = false; a.previewKey = "" })
+				s.icon("Clear search", "x", false, func() {
+					a.query = ""
+					a.choice = 0
+					a.choiceTouched = false
+					a.previewKey = ""
+					a.paletteList.ScrollTo(0, ui.Start)
+				})
 			}
 			s.icon("Close command palette", "x", false, func() { a.palette = false })
 		})
@@ -299,7 +362,7 @@ func (s Screen) palette() {
 					a.choice = 0
 					a.choiceTouched = false
 					a.previewKey = ""
-					a.paletteScroll.Y = 0
+					a.paletteList.ScrollTo(0, ui.Start)
 				}).Height(32)
 			}
 		})
@@ -323,56 +386,56 @@ func (s Screen) palette() {
 					}
 					ui.Column(c).Padding(12).Children(func() { s.mutText(msg, 14) })
 				} else {
-					// The result list uses grouped rows with live selection, not a fake screenshot.
-					ui.Scroll(c.Key("palette-results")).TrackScroll(&a.paletteScroll).Grow(1).Basis(0).Scrollbars(false).Children(func() {
-						group := ""
-						for i, r := range res {
-							i, r := i, r
-							if group != r.Group {
-								group = r.Group
-								ui.Row(c).Height(32).Padding(0, 13).AlignItems(ui.Center).Children(func() { s.mutText(r.Group, 12) })
+					rows := a.groupedPaletteRows(res)
+					if a.paletteReveal {
+						a.paletteList.ScrollIntoView(a.paletteRowForResult[a.choice])
+						a.paletteReveal = false
+					}
+					a.paletteList.Key = func(i int) any { return rows[i] }
+					ui.List(c.Key("palette-results"), &a.paletteList, len(rows), func(rowIndex int) {
+						entry := rows[rowIndex]
+						if entry.Result < 0 {
+							ui.Row(c).Height(32).Padding(0, 13).AlignItems(ui.Center).Children(func() { s.mutText(entry.Label, 12) })
+							return
+						}
+						i := entry.Result
+						r := res[i]
+						selected := i == a.choice
+						row := ui.Row(c.Key("result:"+r.ID)).Height(56).Radius(11).Padding(0, 13).AlignItems(ui.Center).Gap(13).Label("Result " + r.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.choice = i; a.choiceTouched = true; a.selectResult(r); c.Invalidate() })
+						if selected {
+							row.Background(s.roll)
+						} else if row.Hovered() {
+							row.Background(s.base)
+						}
+						if row.DoubleClicked() {
+							a.choice = i
+							a.choiceTouched = true
+							a.selectResult(r)
+							a.execute(r)
+						}
+						row.Children(func() {
+							if im := icons[r.Icon]; im != nil {
+								ui.Icon(c, im).Size(17, 17).TextColor(s.mut)
 							}
-							selected := i == a.choice
-							row := ui.Row(c.Key("result:"+r.ID)).Height(56).Radius(11).Padding(0, 13).AlignItems(ui.Center).Gap(13).Label("Result " + r.Title).Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.choice = i; a.choiceTouched = true; a.selectResult(r); c.Invalidate() })
-							if selected {
-								if a.paletteReveal {
-									row.ScrollIntoView()
-									a.paletteReveal = false
+							ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
+								if r.Match != "" {
+									s.highlight(r.Title, r.Match, 14).SingleLine().Ellipsis("…")
+								} else if selected {
+									s.bold(r.Title, 14)
+								} else {
+									s.text(r.Title, 14)
 								}
-								row.Background(s.roll)
-							} else if row.Hovered() {
-								row.Background(s.base)
-							}
-							if row.DoubleClicked() {
-								a.choice = i
-								a.choiceTouched = true
-								a.selectResult(r)
-								a.execute(r)
-							}
-							row.Children(func() {
-								if im := icons[r.Icon]; im != nil {
-									ui.Icon(c, im).Size(17, 17).TextColor(s.mut)
-								}
-								ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
-									if r.Match != "" {
-										s.highlight(r.Title, r.Match, 14).SingleLine().Ellipsis("…")
-									} else if selected {
-										s.bold(r.Title, 14)
-									} else {
-										s.text(r.Title, 14)
-									}
-									if r.Detail != "" && r.Command == "" {
-										s.mutText(r.Detail, 12)
-									}
-								})
-								if r.Format != "" {
-									s.mutText(r.Format, 12)
-								} else if r.Detail != "" && r.Command != "" {
-									s.mutText(r.Detail, 11)
+								if r.Detail != "" && r.Command == "" {
+									s.mutText(r.Detail, 12)
 								}
 							})
-						}
-					})
+							if r.Format != "" {
+								s.mutText(r.Format, 12)
+							} else if r.Detail != "" && r.Command != "" {
+								s.mutText(r.Detail, 11)
+							}
+						})
+					}).Grow(1).Basis(0).Scrollbars(false)
 				}
 			})
 			s.lineV()

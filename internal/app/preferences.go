@@ -88,25 +88,25 @@ func (a *App) moveTab(from, to uint64) {
 func (s Screen) toolbarSearch() {
 	a, c := s.a, s.c
 	hints := []string{"Search documents", "Find a passage…", "Go to page: #12", "Run a command: >"}
-	if a.searchHintStart.IsZero() {
-		a.searchHintStart = c.Now()
-	}
-	elapsed := c.Now().Sub(a.searchHintStart)
-	if elapsed < 0 {
-		a.searchHintStart = c.Now()
-		elapsed = 0
-	}
-	hint := hints[int(elapsed/(4*time.Second))%len(hints)]
-	n := int(elapsed%(4*time.Second)/(42*time.Millisecond)) + 1
-	r := []rune(hint)
-	if n < len(r) {
-		hint = string(r[:n])
-		c.After(42 * time.Millisecond)
-	} else {
-		c.After(4*time.Second - elapsed%(4*time.Second))
-	}
-	if a.sync {
-		hint = hints[0]
+	hint := hints[0]
+	if !a.sync && !a.palette {
+		if a.searchHintStart.IsZero() {
+			a.searchHintStart = c.Now()
+		}
+		elapsed := c.Now().Sub(a.searchHintStart)
+		if elapsed < 0 {
+			a.searchHintStart = c.Now()
+			elapsed = 0
+		}
+		hint = hints[int(elapsed/(4*time.Second))%len(hints)]
+		n := int(elapsed%(4*time.Second)/(42*time.Millisecond)) + 1
+		r := []rune(hint)
+		if n < len(r) {
+			hint = string(r[:n])
+			c.After(42 * time.Millisecond)
+		} else {
+			c.After(4*time.Second - elapsed%(4*time.Second))
+		}
 	}
 	ui.Row(c.Key("toolbar-search")).Width(min(float32(236), max(144, (s.w-s.sw)*.24))).Height(34).Radius(10).Background(s.paper).Gap(8).Padding(0, 10).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icons["search"]).Size(15, 15).TextColor(s.mut)

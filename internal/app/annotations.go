@@ -64,12 +64,25 @@ func (a *App) loadWords(t *Tab, p int) {
 		}
 	})
 }
+
+type selectionCache struct {
+	selection TextSelection
+	layer     *reader.TextLayer
+	quote     string
+	boxes     []reader.TextBox
+}
+
 func (t *Tab) selected() (string, []reader.TextBox, *reader.TextLayer) {
 	sel := t.selection
 	if !sel.Valid {
+		t.selectionCache = selectionCache{}
 		return "", nil, nil
 	}
 	l := t.words[sel.Page]
+	if t.selectionCache.selection == sel && t.selectionCache.layer == l && l != nil {
+		return t.selectionCache.quote, t.selectionCache.boxes, l
+	}
+	t.selectionCache = selectionCache{}
 	if l == nil || len(l.Words) == 0 {
 		return "", nil, nil
 	}
@@ -101,21 +114,59 @@ func (t *Tab) selected() (string, []reader.TextBox, *reader.TextLayer) {
 		}
 		last = w.Line
 	}
-	return quote.String(), boxes, l
+	t.selectionCache = selectionCache{selection: sel, layer: l, quote: quote.String(), boxes: boxes}
+	return t.selectionCache.quote, t.selectionCache.boxes, l
 }
-func (a *App) marks(t *Tab) []reader.Annotation {
+
+type annotationCache struct {
+	valid     bool
+	epoch     uint64
+	book      *reader.Book
+	all       []reader.Annotation
+	pages     map[int][]reader.Annotation
+	bookmarks []reader.Annotation
+}
+
+// Annotation mutations replace their arrays (copy-on-write). Cached slices
+// and box coordinates are read-only and can be shared with the exporter.
+func (a *App) cachedAnnotations(t *Tab) *annotationCache {
 	if t == nil || t.book == nil {
 		return nil
 	}
-	all := a.Annotations[t.pos.Path]
-	var marks []reader.Annotation
-	for _, m := range all {
-		if m.Fingerprint == t.book.Fingerprint {
-			marks = append(marks, m)
+	c := &t.annotationCache
+	if c.valid && c.epoch == a.annotationEpoch && c.book == t.book {
+		return c
+	}
+	*c = annotationCache{valid: true, epoch: a.annotationEpoch, book: t.book}
+	for _, m := range a.Annotations[t.pos.Path] {
+		if m.Fingerprint != t.book.Fingerprint {
+			continue
+		}
+		c.all = append(c.all, m)
+		if c.pages == nil {
+			c.pages = map[int][]reader.Annotation{}
+		}
+		c.pages[m.Page] = append(c.pages[m.Page], m)
+		if m.Kind == "bookmark" {
+			c.bookmarks = append(c.bookmarks, m)
 		}
 	}
-	return marks
+	return c
 }
+
+func (a *App) marks(t *Tab) []reader.Annotation {
+	if c := a.cachedAnnotations(t); c != nil {
+		return c.all
+	}
+	return nil
+}
+func (a *App) pageMarks(t *Tab, page int) []reader.Annotation {
+	if c := a.cachedAnnotations(t); c != nil {
+		return c.pages[page]
+	}
+	return nil
+}
+
 func (a *App) addAnnotation(t *Tab, kind string) {
 	if t == nil || t.book == nil {
 		return
@@ -131,8 +182,8 @@ func (a *App) addAnnotation(t *Tab, kind string) {
 		a.refresh()
 		return
 	}
-	for _, m := range a.marks(t) {
-		if m.Page == t.selection.Page && m.Kind == kind && slices.Equal(m.Boxes, boxes) {
+	for _, m := range a.pageMarks(t, t.selection.Page) {
+		if m.Kind == kind && slices.Equal(m.Boxes, boxes) {
 			return
 		}
 	}
@@ -145,6 +196,7 @@ func (a *App) addAnnotation(t *Tab, kind string) {
 		return
 	}
 	a.Annotations = next
+	a.annotationEpoch++
 	a.resultEpoch++
 	a.save()
 	a.message = ""
@@ -160,6 +212,7 @@ func (a *App) removeAnnotation(t *Tab, id int64) {
 		next[t.pos.Path] = marks
 	}
 	a.Annotations = next
+	a.annotationEpoch++
 	a.resultEpoch++
 	a.save()
 	a.refresh()
@@ -211,8 +264,8 @@ func (s Screen) textPage(t *Tab, p int, im *ui.Bitmap, w, h float32) {
 			b := reader.NormalizedBox(box, pw, ph, t.pos.Rotation)
 			painter.Fill(ui.Rect{X: r.X + b.X0*r.W, Y: r.Y + b.Y0*r.H, W: (b.X1 - b.X0) * r.W, H: (b.Y1 - b.Y0) * r.H}, col, 1)
 		}
-		for _, m := range a.marks(t) {
-			if m.Page == p && m.Width > 0 && m.Height > 0 {
+		for _, m := range a.pageMarks(t, p) {
+			if m.Width > 0 && m.Height > 0 {
 				col := ui.RGBA(255, 200, 31, .38)
 				if m.Kind == "bookmark" {
 					col = ui.RGBA(64, 145, 242, .30)

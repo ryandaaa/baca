@@ -175,3 +175,137 @@ func BenchmarkSaveAnnotatedLibrary(b *testing.B) {
 	b.StopTimer()
 	a.close()
 }
+
+func palettePerformanceApp() *App {
+	chapters := make([]reader.Chapter, 250)
+	pages := make([]string, 250)
+	for i := range chapters {
+		title := fmt.Sprintf("Chapter %03d", i+1)
+		pages[i] = fmt.Sprintf("Synthetic passage %03d with unique content.", i+1)
+		chapters[i] = reader.Chapter{Title: title, Blocks: []reader.Block{{Kind: "p", Text: pages[i]}}}
+	}
+	a := performanceEpubApp(chapters, nil)
+	t := a.current()
+	t.passages = preparePassages(pages)
+	t.passageBytes = passageSize(t.passages)
+	t.indexDone = true
+	a.togglePalette("Passages")
+	a.query = "synthetic passage"
+	return a
+}
+
+func BenchmarkPalette250Frame(b *testing.B) {
+	fonts()
+	a := palettePerformanceApp()
+	defer a.close()
+	v := ui.NewTester(a.view, 1280, 800)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v.Frame()
+	}
+}
+func annotationPerformanceApp() (*App, *Tab) {
+	a := newApp("")
+	t := &Tab{book: &reader.Book{Fingerprint: "test"}, pos: Position{Path: "test.pdf"}, words: map[int]*reader.TextLayer{}}
+	l := &reader.TextLayer{Width: 600, Height: 800}
+	for i := 0; i < 1800; i++ {
+		l.Words = append(l.Words, reader.Word{Text: "synthetic", Line: i / 12, Box: reader.TextBox{X0: float32(i%12) * 10, X1: float32(i%12+1) * 10, Y0: float32(i/12) * 5, Y1: float32(i/12+1) * 5}})
+	}
+	t.words[1] = l
+	t.selection = TextSelection{Page: 1, Start: 0, End: 1600, Valid: true}
+	for i := 0; i < 500; i++ {
+		a.Annotations[t.pos.Path] = append(a.Annotations[t.pos.Path], reader.Annotation{ID: int64(i + 1), Fingerprint: t.book.Fingerprint, Page: i%100 + 1, Quote: "Synthetic", Width: 600, Height: 800, Boxes: []reader.TextBox{{X0: 10, Y0: 20, X1: 40, Y1: 30}}})
+	}
+	return a, t
+}
+func BenchmarkAnnotationLookup(b *testing.B) {
+	a, t := annotationPerformanceApp()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		count := 0
+		for _, m := range a.pageMarks(t, 50) {
+			if m.Page == 50 {
+				count++
+			}
+		}
+		if count != 5 {
+			b.Fatal(count)
+		}
+	}
+}
+func BenchmarkTextSelectionRepeated(b *testing.B) {
+	_, t := annotationPerformanceApp()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		q, boxes, l := t.selected()
+		if len(q) == 0 || len(boxes) == 0 || l == nil {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func TestPaletteVirtualRowsReachLastResult(t *testing.T) {
+	fonts()
+	a := palettePerformanceApp()
+	defer a.close()
+	v := ui.NewTester(a.view, 1280, 800)
+	if len(a.results()) != 250 {
+		t.Fatal("wrong result count")
+	}
+	if !v.HasText("Synthetic passage 001 with unique content.") {
+		t.Fatal("first result not visible")
+	}
+	if v.HasText("Chapter 250") {
+		t.Fatal("last result constructed offscreen")
+	}
+	a.choice = 249
+	a.paletteReveal = true
+	v.Frame()
+	v.Frame()
+	if a.previewPage != 250 || !v.HasText("Chapter 250") {
+		t.Fatalf("keyboard reveal/preview failed, page=%d", a.previewPage)
+	}
+	a.execute(a.results()[a.choice])
+	if a.current().pos.Page != 250 || a.palette {
+		t.Fatal("wrong result execution")
+	}
+	v.Frame()
+	if a.resultCache != nil || a.previewTab != nil || a.paletteRows != nil {
+		t.Fatal("closed palette retained document references")
+	}
+}
+
+func TestAnnotationCacheInvalidation(t *testing.T) {
+	a, tab := annotationPerformanceApp()
+	if len(a.pageMarks(tab, 50)) != 5 || len(a.marks(tab)) != 500 {
+		t.Fatal("cache initial state")
+	}
+	// Removing a mark replaces arrays and invalidates all projections.
+	m := a.pageMarks(tab, 50)[0]
+	a.removeAnnotation(tab, m.ID)
+	if len(a.pageMarks(tab, 50)) != 4 || len(a.marks(tab)) != 499 {
+		t.Fatal("stale deletion")
+	}
+	q, boxes, l := tab.selected()
+	q2, boxes2, _ := tab.selected()
+	if q != q2 || len(boxes) == 0 || &boxes[0] != &boxes2[0] {
+		t.Fatal("selection cache missed unchanged selection")
+	}
+	tab.selection.End = 1
+	q2, _, _ = tab.selected()
+	if q2 == q {
+		t.Fatal("selection cache stale after drag")
+	}
+	tab.words[1] = &reader.TextLayer{Width: l.Width, Height: l.Height, Words: []reader.Word{{Text: "replacement"}, {Text: "words"}}}
+	q2, _, _ = tab.selected()
+	if q2 != "replacement words" {
+		t.Fatalf("stale replacement layer: %q", q2)
+	}
+	tab.selection = TextSelection{}
+	if q, _, _ := tab.selected(); q != "" {
+		t.Fatalf("stale cleared selection %q", q)
+	}
+}

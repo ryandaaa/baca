@@ -123,6 +123,7 @@ func (a *App) closeTab(t *Tab) {
 		t.book.Close()
 	}
 	a.tabs = slices.Delete(a.tabs, idx, idx+1)
+	a.releasePalette()
 	a.resultEpoch++
 	a.textEpoch++
 	if a.active == idx {
@@ -134,7 +135,7 @@ func (a *App) closeTab(t *Tab) {
 	a.refresh()
 }
 func (a *App) close() {
-	a.cancelPassageSearch()
+	a.releasePalette()
 	a.documentJobs.stop()
 	for _, t := range a.tabs {
 		a.record(t)

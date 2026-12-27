@@ -61,6 +61,8 @@ type Tab struct {
 	words                     map[int]*reader.TextLayer
 	wordLoading               map[int]bool
 	selection                 TextSelection
+	selectionCache            selectionCache
+	annotationCache           annotationCache
 	selecting                 bool
 	zoomExact                 float32
 	zoomPending               bool
@@ -94,9 +96,13 @@ type App struct {
 	documentJobs                         documentQueue
 	stateWriter                          *stateWriter
 	previewSlider                        float64
-	paletteScroll                        ui.ScrollState
+	paletteList                          ui.ListState
+	paletteRows                          []paletteRow
+	paletteRowForResult                  []int
+	paletteRowsVersion, resultVersion    uint64
 	paletteReveal                        bool
 	resultEpoch                          uint64
+	annotationEpoch                      uint64
 	textEpoch                            uint64
 	passageSearch                        passageSearch
 	choiceTouched                        bool
@@ -170,7 +176,7 @@ func (a *App) togglePalette(category string) {
 	a.query = ""
 	a.choice = 0
 	a.choiceTouched = false
-	a.paletteScroll.Y = 0
+	a.paletteList.ScrollTo(0, ui.Start)
 	a.previewKey = ""
 	a.refresh()
 }
