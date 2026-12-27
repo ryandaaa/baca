@@ -259,7 +259,7 @@ func (s Screen) settings() {
 						})
 					case "About":
 						card("Baca", func() {
-							s.text("0.1.0-dev7", 14)
+							s.text("0.1.0-dev8", 14)
 							s.mutText("PdfCraft 0.23.2   WordCraft 0.22.0   MyGo 0.11.1", 12)
 							s.button("GitHub", false, func() {
 								if !a.sync {

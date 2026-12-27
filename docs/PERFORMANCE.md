@@ -63,6 +63,8 @@ For an opt-in sustained real-engine, six-document stress run:
 
 ```sh
 BACA_SOAK_SECONDS=600 go test ./internal/app -run '^TestDocumentSoak$' -count=1 -v -timeout=15m
+# Stress the compact toolbar at high UI scale and dark theme:
+BACA_SOAK_SECONDS=600 BACA_SOAK_UI_SCALE=150 BACA_SOAK_DEVICE_SCALE=1.25 BACA_SOAK_DARK=1 go test ./internal/app -run '^TestDocumentSoak$' -count=1 -v -timeout=15m
 ```
 
 A full native off-screen screenshot suite can run with `BACA_SCREENSHOTS=1` after creating `.build/screens`. See [VALIDATION.md](VALIDATION.md) for physical-device limitations.

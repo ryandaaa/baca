@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=0.1.0~dev7
+version=0.1.0~dev8
 engine_root=${BACA_ENGINE_ROOT:-.build/engines}
 pdf="$engine_root/pdfcraft-cli-0.23.2-linux-x86_64"
 word="$engine_root/wordcraft"

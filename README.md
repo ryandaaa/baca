@@ -8,7 +8,7 @@
 
 Baca is the offline reading app in Rumpun Suite. It uses MyGo for its native interface, PdfCraft and WordCraft for document processing, and local readers for EPUB and CBZ. No Electron, WebView or account is required.
 
-The dev7 preview prioritizes responsive document opening, scrolling and search: bounded background work, virtualized library and reading lists, and local state writes that do not block the UI. See the [performance measurements and resource bounds](docs/PERFORMANCE.md).
+The dev8 preview retains the dev7 performance work: bounded background work, virtualized library and reading lists, and local state writes that do not block the UI. Its reader toolbar also adapts to narrow windows without hiding actions. See the [performance measurements and resource bounds](docs/PERFORMANCE.md).
 
 ## Read your way
 
@@ -21,12 +21,12 @@ The dev7 preview prioritizes responsive document opening, scrolling and search: 
 
 ## Getting started
 
-Baca is currently a development preview (**0.1.0-dev7**) targeting Debian 13 amd64. There is no public stable release yet.
+Baca is currently a development preview (**0.1.0-dev8**) targeting Debian 13 amd64. There is no public stable release yet.
 
 If you have the preview Debian package:
 
 ```sh
-sudo apt install ./baca_0.1.0~dev7_amd64.deb
+sudo apt install ./baca_0.1.0~dev8_amd64.deb
 ```
 
 To build from this repository, use Go 1.27.5, Python 3, dpkg-deb, Poppler utilities and the native Linux libraries documented in [Debian packaging](packaging/debian.sh).

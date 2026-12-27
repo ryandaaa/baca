@@ -49,6 +49,24 @@ func TestDocumentSoak(t *testing.T) {
 	}
 	dir := t.TempDir()
 	a := newApp(dir)
+	uiScale := 100
+	if raw := os.Getenv("BACA_SOAK_UI_SCALE"); raw != "" {
+		uiScale, e = strconv.Atoi(raw)
+		if e != nil || uiScale < 100 || uiScale > 150 {
+			t.Fatal("BACA_SOAK_UI_SCALE must be 100 to 150")
+		}
+	}
+	deviceScale := float32(1)
+	if raw := os.Getenv("BACA_SOAK_DEVICE_SCALE"); raw != "" {
+		d, e := strconv.ParseFloat(raw, 32)
+		if e != nil || !(d >= 1 && d <= 2) {
+			t.Fatal("BACA_SOAK_DEVICE_SCALE must be 1 to 2")
+		}
+		deviceScale = float32(d)
+	}
+	dark := os.Getenv("BACA_SOAK_DARK") == "1"
+	a.UIScale = uiScale
+	a.Dark = dark
 	posts := make(chan func(), 256)
 	launch := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }
@@ -101,6 +119,8 @@ func TestDocumentSoak(t *testing.T) {
 		return true
 	})
 	v = ui.NewTester(a.view, 1280, 800)
+	v.SetScale(deviceScale)
+	t.Logf("UI %d%%, device %.2fx, dark=%t", uiScale, deviceScale, dark)
 	start := time.Now()
 	duration := time.Duration(seconds) * time.Second
 	var iterations, rasterChecks, wordsChecks, previewChecks, reopens, selections int
@@ -247,7 +267,7 @@ func TestDocumentSoak(t *testing.T) {
 		t.Fatal("pending work remained on close")
 	}
 	reopened := newApp(dir)
-	if len(reopened.Recent) != len(paths) || len(reopened.Annotations[pdf])+len(reopened.Annotations[pdf2]) == 0 {
+	if len(reopened.Recent) != len(paths) || len(reopened.Annotations[pdf])+len(reopened.Annotations[pdf2]) == 0 || reopened.UIScale != uiScale || reopened.Dark != dark {
 		t.Fatal("saved positions or annotations did not survive")
 	}
 	after, e := os.ReadFile(pdf)

@@ -536,16 +536,36 @@ func (s Screen) reader(t *Tab) {
 	})
 	// Save scroll position on close, tab switch or page navigation, not on every frame.
 }
+func (s Screen) compactReaderToolbar(t *Tab) bool {
+	// Reserve the controls' full hit areas, including a wider page count
+	// and the optional Outline label. Narrowing the viewport at high UI
+	// scale must not silently clip the commands at the right edge.
+	digits := len(strconv.Itoa(t.book.Pages))
+	threshold := float32(610 + max(0, digits-1)*8)
+	if t.book.Reflow() {
+		threshold = float32(490 + max(0, digits-1)*14)
+	} else if t.book.PDF == "" {
+		threshold = float32(540 + max(0, digits-1)*8)
+	}
+	if s.w > 1050 {
+		threshold += 48
+	}
+	return s.w-s.sw < threshold
+}
 func (s Screen) readerToolbar(t *Tab) {
 	a, c := s.a, s.c
 	b := t.book
 	num := t.pos.Page
-	ui.Row(c).Height(48).Shrink(0).Background(s.paper).Padding(0, 9).AlignItems(ui.Center).Gap(3).Children(func() {
+	available := s.w - s.sw
+	compact := s.compactReaderToolbar(t)
+	spacer := func() { ui.Row(c).Grow(1).Basis(0) }
+	outline := func() {
 		s.icon("Outline", "list", t.outline, func() { t.outline = !t.outline })
-		if s.w > 1050 {
+		if !compact && s.w > 1050 {
 			s.text("Outline", 12)
 		}
-		ui.Row(c).Grow(1).Basis(0)
+	}
+	navigation := func() {
 		s.icon("Previous page", "chevron-left", false, func() { a.page(t, num-1) })
 		if b.Reflow() {
 			s.text(fmt.Sprintf("Chapter %d of %d", num, b.Pages), 13)
@@ -561,15 +581,20 @@ func (s Screen) readerToolbar(t *Tab) {
 			s.mutText(fmt.Sprintf("/ %d", b.Pages), 12)
 		}
 		s.icon("Next page", "chevron-right", false, func() { a.page(t, num+1) })
-		ui.Column(c).Width(1).Height(16).Background(s.line)
+	}
+	zoom := func() {
 		if b.Reflow() {
 			s.button("Aa", false, func() { a.settingsSection = "Reading"; a.settings = true })
 		} else {
 			s.icon("Zoom out", "minus", false, func() { a.setPageZoom(t, float32(t.pos.Zoom-10), 0, 0) })
-			s.button(fmt.Sprintf("%d%%", t.pos.Zoom), false, func() { t.pos.Zoom = 100; t.zoomExact = 100; t.fitPage = !t.fitPage; t.jump = true; a.record(t) })
+			value := s.button(fmt.Sprintf("%d%%", t.pos.Zoom), false, func() { t.pos.Zoom = 100; t.zoomExact = 100; t.fitPage = !t.fitPage; t.jump = true; a.record(t) })
+			if compact {
+				value.Width(46).Height(34).Padding(0, 4)
+			}
 			s.icon("Zoom in", "plus", false, func() { a.setPageZoom(t, float32(t.pos.Zoom+10), 0, 0) })
 		}
-		ui.Row(c).Grow(1).Basis(0)
+	}
+	actions := func() {
 		s.icon("Reading mode", "layout", t.pos.Paged, func() { a.togglePaged(t) })
 		if !b.Reflow() {
 			s.icon("Rotate clockwise", "refresh-cw", false, func() { t.pos.Rotation = (t.pos.Rotation + 90) % 360; t.jump = true; a.record(t) })
@@ -579,7 +604,7 @@ func (s Screen) readerToolbar(t *Tab) {
 			s.icon("Invert page", "contrast", a.pageInverted(), func() { a.toggleInvert() })
 			s.icon("Bookmark selected text", "bookmark", false, func() { a.addAnnotation(t, "bookmark") })
 			s.icon("Highlight selected text", "highlighter", false, func() { a.addAnnotation(t, "highlight") })
-			if t.selection.Valid && s.w-s.sw > 850 {
+			if t.selection.Valid && available > 850 {
 				s.button("Copy", false, func() {
 					q, _, _ := t.selected()
 					if q != "" {
@@ -593,6 +618,33 @@ func (s Screen) readerToolbar(t *Tab) {
 		if s.w > 800 {
 			s.icon("Fullscreen", "maximize", false, func() { a.fullscreen() })
 		}
-	})
+	}
+	if compact {
+		// At high UI scale or a narrow window the fixed-size actions cannot
+		// fit on one line. Keep all controls reachable without shrinking
+		// their hit areas or changing the normal desktop toolbar.
+		ui.Column(c).Shrink(0).Background(s.paper).Children(func() {
+			ui.Row(c).Height(40).Shrink(0).Padding(0, 6).AlignItems(ui.Center).Gap(2).Children(func() {
+				outline()
+				spacer()
+				navigation()
+				zoom()
+			})
+			ui.Row(c).Height(40).Shrink(0).Padding(0, 6).AlignItems(ui.Center).Gap(3).Children(func() {
+				spacer()
+				actions()
+			})
+		})
+	} else {
+		ui.Row(c).Height(48).Shrink(0).Background(s.paper).Padding(0, 9).AlignItems(ui.Center).Gap(3).Children(func() {
+			outline()
+			spacer()
+			navigation()
+			ui.Column(c).Width(1).Height(16).Background(s.line)
+			zoom()
+			spacer()
+			actions()
+		})
+	}
 	s.lineH()
 }

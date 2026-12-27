@@ -60,7 +60,11 @@ func (s Screen) pages(t *Tab, avail float32) {
 	// Mixed aspect ratios retain the source proportions within that slot.
 	pageW := max(100, min(avail-48, 660)*size)
 	if t.fitPage {
-		pageW = min(pageW, max(100, (s.h-156)/ratio))
+		room := s.h - 156
+		if !a.full && s.compactReaderToolbar(t) {
+			room -= 32
+		}
+		pageW = min(pageW, max(100, room/ratio))
 	}
 	pageH := max(100, pageW*ratio)
 	step := pageH + 18
