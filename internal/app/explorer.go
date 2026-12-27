@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/ryandaaa/baca/internal/reader"
@@ -51,8 +52,7 @@ func (a *App) addRoot(p string) {
 		a.Roots = append(a.Roots, p)
 	}
 	a.expanded[p] = true
-	delete(a.folderCache, p)
-	a.treeValid = false
+	a.refreshExplorerFolder(p)
 	a.Collapsed = false
 	a.save()
 	a.refresh()
@@ -61,33 +61,15 @@ func (a *App) children(p string) []explorerEntry {
 	if rows, ok := a.folderCache[p]; ok {
 		return rows
 	}
-	f, e := os.Open(p)
-	if e != nil {
-		return nil
+	if a.sync {
+		rows := readExplorerFolder(context.Background(), p)
+		a.folderCache[p] = rows
+		return rows
 	}
-	defer f.Close()
-	entries, _ := f.ReadDir(2000)
-	var rows []explorerEntry
-	for _, v := range entries {
-		if strings.HasPrefix(v.Name(), ".") || v.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-		if v.IsDir() || reader.ValidFile(v.Name()) {
-			rows = append(rows, explorerEntry{Path: filepath.Join(p, v.Name()), Label: v.Name(), Folder: v.IsDir()})
-		}
-	}
-	slices.SortFunc(rows, func(x, y explorerEntry) int {
-		if x.Folder != y.Folder {
-			if x.Folder {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(strings.ToLower(x.Label), strings.ToLower(y.Label))
-	})
-	a.folderCache[p] = rows
-	return rows
+	a.folderScan.request(a, p)
+	return nil
 }
+
 func (a *App) setExpanded(path string, expanded bool) {
 	a.expanded[path] = expanded
 	if !expanded {
@@ -95,9 +77,7 @@ func (a *App) setExpanded(path string, expanded bool) {
 		// large disjoint folders from retaining all their listings.
 		a.refreshExplorerFolder(path)
 	} else {
-		delete(a.folderCache, path)
-		a.treeValid = false
-		a.refresh()
+		a.refreshExplorerFolder(path)
 	}
 }
 func (a *App) tree() []explorerEntry {
@@ -118,16 +98,24 @@ func (a *App) tree() []explorerEntry {
 	}
 	if !a.treeValid {
 		out := a.treeRows
+		visited := map[string]bool{}
 		var visit func(explorerEntry, int)
 		visit = func(e explorerEntry, depth int) {
-			if len(out) >= 2400 || depth > 24 {
+			if len(out) >= maxExplorerRows || depth > 24 {
 				return
 			}
 			e.Depth = depth
+			if e.Folded == "" {
+				e.Folded = strings.ToLower(e.Label)
+			}
 			e.Key = e.Root + "\x00" + e.Path
 			out = append(out, e)
 			if e.Folder && a.expanded[e.Path] {
+				visited[e.Path] = true
 				for _, ch := range a.children(e.Path) {
+					if len(out) >= maxExplorerRows {
+						break
+					}
 					ch.Root = e.Root
 					visit(ch, depth+1)
 				}
@@ -138,6 +126,15 @@ func (a *App) tree() []explorerEntry {
 		}
 		a.treeRows = out
 		a.treeValid = true
+		// Only folders whose rows contribute to the current tree retain cached
+		// listings or queued requests. This bounds memory in large libraries.
+		for path := range a.folderCache {
+			if !visited[path] {
+				delete(a.folderCache, path)
+			}
+		}
+		a.folderScan.discardUnless(func(path string) bool { return visited[path] })
+
 	}
 	if q == "" {
 		return a.treeRows
@@ -146,7 +143,7 @@ func (a *App) tree() []explorerEntry {
 	clear(a.filteredTree)
 	a.filteredTree = a.filteredTree[:0]
 	for _, r := range a.treeRows {
-		if strings.Contains(strings.ToLower(r.Label), q) {
+		if strings.Contains(r.Folded, q) {
 			a.filteredTree = append(a.filteredTree, r)
 		}
 	}
@@ -157,9 +154,9 @@ func (a *App) tree() []explorerEntry {
 // folder. Files, history and any open tabs are left untouched.
 func (a *App) refreshExplorerFolder(path string) {
 	a.treeValid = false
+	a.folderScan.discardUnless(func(candidate string) bool { return !pathWithin(path, candidate) })
 	for cached := range a.folderCache {
-		rel, err := filepath.Rel(path, cached)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		if pathWithin(path, cached) {
 			delete(a.folderCache, cached)
 		}
 	}

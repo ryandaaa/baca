@@ -257,7 +257,13 @@ func (s Screen) explorer() {
 				})
 			})
 		} else if len(rows) == 0 {
-			ui.Row(c).Padding(12, 18).Children(func() { s.mutText("No matching files", 13) })
+			ui.Row(c).Padding(12, 18).Children(func() {
+				if a.folderScan.hasPending() {
+					s.mutText("Scanning folders…", 13)
+				} else {
+					s.mutText("No matching files", 13)
+				}
+			})
 		}
 		a.explorerList.Key = func(i int) any { return rows[i].Key }
 		ui.List(c.Key("explorer-list"), &a.explorerList, len(rows), func(i int) {
@@ -295,6 +301,9 @@ func (s Screen) explorer() {
 					ui.Icon(c, icons["folder"]).Size(14, 14).TextColor(s.mut)
 				}
 				s.text(r.Label, 12).Grow(1)
+				if r.Folder && a.folderScan.wanted[r.Path] != nil {
+					s.mutText("…", 12)
+				}
 			})
 		}).Grow(1).Basis(0).Scrollbars(false).Padding(5, 14)
 	})

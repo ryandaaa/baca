@@ -135,6 +135,7 @@ func (a *App) closeTab(t *Tab) {
 	a.refresh()
 }
 func (a *App) close() {
+	a.folderScan.stop()
 	a.releasePalette()
 	a.documentJobs.stop()
 	for _, t := range a.tabs {

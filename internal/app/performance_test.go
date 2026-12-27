@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -307,5 +309,60 @@ func TestAnnotationCacheInvalidation(t *testing.T) {
 	tab.selection = TextSelection{}
 	if q, _, _ := tab.selected(); q != "" {
 		t.Fatalf("stale cleared selection %q", q)
+	}
+}
+
+func BenchmarkColdExplorer2000(b *testing.B) {
+	root := b.TempDir()
+	for i := 0; i < 2000; i++ {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("Document %04d.PDF", i)), nil, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	a := newApp("")
+	a.sync = true
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		delete(a.folderCache, root)
+		if n := len(a.children(root)); n != 2000 {
+			b.Fatal(n)
+		}
+	}
+}
+
+func BenchmarkColdExplorerQueue(b *testing.B) {
+	a := newApp("")
+	a.folderScan.launch = func(func()) {}
+	a.folderScan.post = func(func()) {}
+	a.folderScan.read = readExplorerFolder
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		a.folderScan = folderScanner{launch: a.folderScan.launch, post: a.folderScan.post, read: a.folderScan.read}
+		a.children("/synthetic")
+		a.folderScan.stop()
+	}
+}
+
+func BenchmarkExplorer20000Frame(b *testing.B) {
+	fonts()
+	a := newApp("")
+	a.sync = true
+	root := "/synthetic"
+	a.Roots = []string{root}
+	a.expanded[root] = true
+	for i := 0; i < 20000; i++ {
+		name := fmt.Sprintf("Document %05d.pdf", i)
+		a.folderCache[root] = append(a.folderCache[root], explorerEntry{Path: root + "/" + name, Label: name, Folded: strings.ToLower(name)})
+	}
+	v := ui.NewTester(a.view, 1280, 800)
+	if len(a.tree()) != 20001 {
+		b.Fatal("incomplete tree")
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v.Frame()
 	}
 }

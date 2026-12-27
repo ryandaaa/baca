@@ -69,9 +69,9 @@ type Tab struct {
 	fontZoomExact             float32
 }
 type explorerEntry struct {
-	Path, Label, Root, Key string
-	Folder                 bool
-	Depth                  int
+	Path, Label, Root, Key, Folded string
+	Folder                         bool
+	Depth                          int
 }
 type App struct {
 	State
@@ -82,6 +82,7 @@ type App struct {
 	serial                               uint64
 	expanded                             map[string]bool
 	folderCache                          map[string][]explorerEntry
+	folderScan                           folderScanner
 	explorerQuery, recentQuery           string
 	showExplorerSearch, showRecentSearch bool
 	explorerList                         ui.ListState
