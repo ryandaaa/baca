@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/egoist/mygo"
@@ -24,17 +25,28 @@ func (a *App) loadWords(t *Tab, p int) {
 	if _, ok := t.words[p]; ok {
 		return
 	}
+	if !a.sync {
+		a.documentJobs.prune()
+	}
 	if len(t.wordLoading) >= 2 {
 		return
 	}
 	t.wordLoading[p] = true
-	a.work(func() {
-		layer, e := t.book.TextLayer(t.ctx, p)
-		a.dispatch(func() {
+	book := t.book
+	a.scheduleDocument(t, jobWords, func() bool {
+		first, last := a.renderRange(t)
+		return a.current() == t && (p == t.selection.Page || p >= first && p <= last)
+	}, func() { delete(t.wordLoading, p) }, func(jobCtx context.Context) func() {
+		layer, e := book.TextLayer(jobCtx, p)
+		return func() {
 			if !a.alive(t) {
 				return
 			}
 			delete(t.wordLoading, p)
+			if jobCtx.Err() != nil {
+				a.refresh()
+				return
+			}
 			if e != nil {
 				layer = nil
 			}
@@ -48,7 +60,7 @@ func (a *App) loadWords(t *Tab, p int) {
 			}
 			t.words[p] = layer
 			a.refresh()
-		})
+		}
 	})
 }
 func (t *Tab) selected() (string, []reader.TextBox, *reader.TextLayer) {

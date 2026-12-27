@@ -19,6 +19,7 @@ type Screen struct {
 }
 
 func (a *App) view(c *ui.Context) {
+	a.documentJobs.pump()
 	c.SetZoom(float32(a.UIScale) / 100)
 	w, h := c.Size()
 	s := Screen{a: a, c: c, w: w, h: h, base: ui.Hex("#f8fafc"), paper: ui.Hex("#ffffff"), side: ui.Hex("#eef2f6"), stage: ui.Hex("#e9eef4"), ink: ui.Hex("#182232"), mut: ui.Hex("#58677b"), line: ui.Hex("#dfe5ed"), sel: ui.Hex("#e6e8eb"), roll: ui.Hex("#e9eff6")}

@@ -1,8 +1,15 @@
 package reader
 
 import (
+	"archive/zip"
+	"context"
+	"fmt"
+	"github.com/egoist/mygo/ui"
 	"image"
 	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +61,77 @@ func TestDirectRotationMatchesReference(t *testing.T) {
 					t.Fatalf("pixel mismatch at %d,%d angle %d", x, y, angle)
 				}
 			}
+		}
+	}
+}
+
+func BenchmarkPDFVariant(b *testing.B) {
+	pwd, _ := os.Getwd()
+	b.Setenv("BACA_PDFCRAFT_CLI", filepath.Join(pwd, "../../.build/engines/pdfcraft-cli-0.23.2-linux-x86_64/pdfcraft-cli"))
+	book, e := OpenBook(context.Background(), filepath.Join(pwd, "../../fixtures/Books/Field-guides/Reading the Sky.pdf"))
+	if e != nil {
+		b.Fatal(e)
+	}
+	defer book.Close()
+	raw, e := book.RenderPixels(context.Background(), 1, 156, 0, false)
+	if e != nil {
+		b.Fatal(e)
+	}
+	b.Run("Engine", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, e := book.RenderMode(context.Background(), 1, 156, 90, true); e != nil {
+				b.Fatal(e)
+			}
+		}
+	})
+	b.Run("Cache", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = ui.NewBitmap(TransformPixels(raw, 90, true))
+		}
+	})
+}
+
+func BenchmarkComicArchiveOrder(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "large.cbz")
+	f, e := os.Create(path)
+	if e != nil {
+		b.Fatal(e)
+	}
+	z := zip.NewWriter(f)
+	for i := 3999; i >= 0; i-- {
+		// Only the central-directory ordering is under test; no payload decode.
+		if _, e := z.Create(fmt.Sprintf("Chapter %d/Page %d.png", i/50, i%50)); e != nil {
+			b.Fatal(e)
+		}
+	}
+	if e = z.Close(); e != nil {
+		b.Fatal(e)
+	}
+	if e = f.Close(); e != nil {
+		b.Fatal(e)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		book, e := OpenBook(context.Background(), path)
+		if e != nil {
+			b.Fatal(e)
+		}
+		if book.Pages != 4000 {
+			b.Fatal("page count")
+		}
+		book.Close()
+	}
+}
+
+func BenchmarkChapterParse(b *testing.B) {
+	raw := []byte("<html><body>" + strings.Repeat("<p> A synthetic EPUB paragraph with unicode αβγ. <strong>Inline content</strong> follows.</p>", 4000) + "</body></html>")
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, e := chapter("chapter.xhtml", raw); e != nil {
+			b.Fatal(e)
 		}
 	}
 }

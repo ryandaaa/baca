@@ -174,6 +174,7 @@ func (a *App) computeResults() []Result {
 	return r
 }
 func (a *App) selectResult(r Result) {
+	a.previewTab = r.Tab
 	if r.ID != a.previewKey {
 		a.previewKey = r.ID
 		a.previewPage = r.Page

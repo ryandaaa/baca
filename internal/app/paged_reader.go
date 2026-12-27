@@ -48,13 +48,7 @@ func (s Screen) pages(t *Tab, avail float32) {
 		t.zoomExact = float32(t.pos.Zoom)
 	}
 	size := t.zoomExact * .01
-	dpi := 110
-	if t.pos.Zoom <= 80 {
-		dpi = 72
-	}
-	if t.pos.Zoom > 155 {
-		dpi = 156
-	}
+	dpi := pageDPI(t)
 	ratio := t.book.PageRatio
 	if ratio <= 0 {
 		ratio = 1.414
@@ -110,12 +104,12 @@ func (s Screen) pages(t *Tab, avail float32) {
 	})
 	renderOne := func(p int, w, h float32) {
 		im := a.bitmap(t, p, dpi, t.pos.Rotation)
-		if im == nil && dpi > 110 {
-			im = a.bitmap(t, p, 110, t.pos.Rotation)
+		if im == nil {
+			im = a.fallbackBitmap(t, p, dpi, t.pos.Rotation)
 		}
 		ui.Column(c.Key(fmt.Sprintf("page-slot-%d", p))).Size(w, h).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 			if im == nil {
-				key := pageKey{p, dpi, t.pos.Rotation, a.pageInverted() && t.book.PDF != ""}
+				key := a.pageKey(t, p, dpi, t.pos.Rotation)
 				msg := "Rendering page…"
 				if t.renderErrors[key] != "" {
 					msg = t.renderErrors[key]
@@ -131,6 +125,10 @@ func (s Screen) pages(t *Tab, avail float32) {
 	}
 	sc.Children(func() {
 		if t.pos.Paged {
+			t.renderFirst, t.renderLast = t.pos.Page, t.pos.Page
+			if t.book.Format == "cbz" && t.spread && t.pos.Page < t.book.Pages {
+				t.renderLast++
+			}
 			ui.Column(c).MinWidth(max(avail, pageW+48)).AlignItems(ui.Center).Padding(26, 24).Gap(13).Children(func() {
 				if t.book.Format == "cbz" && t.spread && t.pos.Page < t.book.Pages {
 					ui.Row(c).Gap(8).Children(func() {
@@ -157,6 +155,10 @@ func (s Screen) pages(t *Tab, avail float32) {
 		first = max(1, min(first, t.book.Pages))
 		last = max(first, min(last, first+7))
 		t.viewCacheLimit = max(4, last-first+2)
+		t.renderFirst, t.renderLast = first, last
+		if !a.sync {
+			a.documentJobs.prune()
+		}
 		ui.Column(c).MinWidth(max(avail, pageW+48)).AlignItems(ui.Center).Padding(18, 24, 18).Gap(0).Children(func() {
 			if first > 1 {
 				ui.Column(c).Height(float32(first-1) * step).Shrink(0)

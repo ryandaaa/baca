@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -105,5 +106,50 @@ func TestExplorerVirtualizedLargeRows(t *testing.T) {
 	v.Frame()
 	if len(a.tree()) != 2001 {
 		t.Fatal("filter damaged cached tree")
+	}
+}
+
+func performanceEpubApp(chapters []reader.Chapter, outline []reader.OutlineItem) *App {
+	a := newApp("")
+	a.sync = true
+	ctx, cancel := context.WithCancel(context.Background())
+	t := &Tab{ID: 1, ctx: ctx, cancel: cancel, book: &reader.Book{Format: "epub", Pages: len(chapters), Chapters: chapters, Outline: outline}, pos: Position{Title: "Synthetic ebook", Format: "EPUB", Page: 1, Font: 19, Measure: 640, Line: 1.7, Zoom: 100}, outline: len(outline) > 0, outlineMode: "Contents", imageCache: map[string]*ui.Bitmap{}, chapterJump: true}
+	a.tabs = []*Tab{t}
+	a.active = 0
+	return a
+}
+
+func BenchmarkLongEpubChapterFrame(b *testing.B) {
+	fonts()
+	ch := reader.Chapter{Title: "A long synthetic chapter"}
+	for i := 0; i < 1000; i++ {
+		ch.Blocks = append(ch.Blocks, reader.Block{Kind: "p", Text: fmt.Sprintf("Paragraph %d: a synthetic passage that has several words to fill the reading measure. It is not copied from a published document.", i)})
+	}
+	a := performanceEpubApp([]reader.Chapter{ch}, nil)
+	defer a.close()
+	v := ui.NewTester(a.view, 1280, 800)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v.Frame()
+	}
+}
+
+func BenchmarkLargeOutlineFrame(b *testing.B) {
+	fonts()
+	chapters := make([]reader.Chapter, 1000)
+	outline := make([]reader.OutlineItem, 1000)
+	for i := range chapters {
+		title := fmt.Sprintf("Chapter %d", i+1)
+		chapters[i] = reader.Chapter{Title: title, Blocks: []reader.Block{{Kind: "p", Text: "Synthetic passage."}}}
+		outline[i] = reader.OutlineItem{Title: title, Page: i + 1, Depth: i % 3}
+	}
+	a := performanceEpubApp(chapters, outline)
+	defer a.close()
+	v := ui.NewTester(a.view, 1280, 800)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v.Frame()
 	}
 }

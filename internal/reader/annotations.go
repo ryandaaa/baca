@@ -6,8 +6,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"image"
-	"image/draw"
 	"io"
 	"math"
 	"os"
@@ -37,19 +35,6 @@ type Annotation struct {
 	Kind, Quote, Fingerprint string
 	Width, Height            float32
 	Boxes                    []TextBox
-}
-
-func invertImage(src image.Image) image.Image {
-	bounds := src.Bounds()
-	out := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
-	draw.Draw(out, out.Bounds(), src, bounds.Min, draw.Src)
-	for i := 0; i < len(out.Pix); i += 4 {
-		a := out.Pix[i+3]
-		out.Pix[i] = a - out.Pix[i]
-		out.Pix[i+1] = a - out.Pix[i+1]
-		out.Pix[i+2] = a - out.Pix[i+2]
-	}
-	return out
 }
 
 // Poppler is used only for the word-position layer. Rendering and PDF

@@ -111,7 +111,7 @@ func (b *Book) renderImage(ctx context.Context, page, dpi, rotation int) (image.
 	}
 	im = rotateImage(im, rotation)
 	// Ensure the bitmap owns a stable, zero-origin RGBA buffer.
-	if _, ok := im.(*image.RGBA); !ok {
+	if rgba, ok := im.(*image.RGBA); !ok || rgba.Bounds().Min != (image.Point{}) || rgba.Stride != rgba.Bounds().Dx()*4 {
 		r := image.NewRGBA(image.Rect(0, 0, im.Bounds().Dx(), im.Bounds().Dy()))
 		draw.Draw(r, r.Bounds(), im, im.Bounds().Min, draw.Src)
 		im = r
@@ -121,13 +121,55 @@ func (b *Book) renderImage(ctx context.Context, page, dpi, rotation int) (image.
 func (b *Book) Render(ctx context.Context, page, dpi, rotation int) (*ui.Bitmap, error) {
 	return b.RenderMode(ctx, page, dpi, rotation, false)
 }
-func (b *Book) RenderMode(ctx context.Context, page, dpi, rotation int, invert bool) (*ui.Bitmap, error) {
+
+// RenderPixels returns owned, immutable, tightly packed premultiplied RGBA.
+// Keeping this pointer beside a MyGo Bitmap shares the same pixel buffer,
+// so another orientation can be derived without restarting PdfCraft.
+func (b *Book) RenderPixels(ctx context.Context, page, dpi, rotation int, invert bool) (*image.RGBA, error) {
 	im, e := b.renderImage(ctx, page, dpi, rotation)
 	if e != nil {
 		return nil, e
 	}
+	if e = ctx.Err(); e != nil {
+		return nil, e
+	}
+	rgba := im.(*image.RGBA)
 	if invert {
-		im = invertImage(im)
+		invertRGBA(rgba)
+	}
+	return rgba, nil
+}
+
+func invertRGBA(im *image.RGBA) {
+	for y := 0; y < im.Bounds().Dy(); y++ {
+		row := im.Pix[y*im.Stride : y*im.Stride+im.Bounds().Dx()*4]
+		for i := 0; i < len(row); i += 4 {
+			a := row[i+3]
+			row[i] = a - row[i]
+			row[i+1] = a - row[i+1]
+			row[i+2] = a - row[i+2]
+		}
+	}
+}
+
+// TransformPixels derives a variant from a cached immutable page.
+// A no-op may return src; actual changes never mutate src.
+func TransformPixels(src *image.RGBA, rotation int, invert bool) *image.RGBA {
+	dst := rotateImage(src, rotation).(*image.RGBA)
+	if invert {
+		if dst == src {
+			dst = image.NewRGBA(image.Rect(0, 0, src.Bounds().Dx(), src.Bounds().Dy()))
+			draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Src)
+		}
+		invertRGBA(dst)
+	}
+	return dst
+}
+
+func (b *Book) RenderMode(ctx context.Context, page, dpi, rotation int, invert bool) (*ui.Bitmap, error) {
+	im, e := b.RenderPixels(ctx, page, dpi, rotation, invert)
+	if e != nil {
+		return nil, e
 	}
 	return ui.NewBitmap(im), nil
 }

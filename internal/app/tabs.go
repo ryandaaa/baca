@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
 	"github.com/ryandaaa/baca/internal/reader"
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,9 +55,9 @@ func (a *App) open(p string) {
 	a.active = len(a.tabs) - 1
 	a.message = ""
 	a.refresh()
-	a.work(func() {
-		book, err := reader.OpenBook(ctx, abs)
-		a.dispatch(func() {
+	a.scheduleDocument(t, jobOpen, nil, nil, func(jobCtx context.Context) func() {
+		book, err := reader.OpenBook(jobCtx, abs)
+		return func() {
 			if !a.alive(t) {
 				if book != nil {
 					book.Close()
@@ -83,12 +84,12 @@ func (a *App) open(p string) {
 			a.refresh()
 			a.generateCover(t)
 			if !book.Reflow() {
-				a.render(t, t.pos.Page, 110, t.pos.Rotation)
+				a.render(t, t.pos.Page, pageDPI(t), t.pos.Rotation)
 			}
-			a.work(func() {
-				texts, _ := book.Text(ctx)
+			a.scheduleDocument(t, jobIndex, nil, nil, func(jobCtx context.Context) func() {
+				texts, _ := book.Text(jobCtx)
 				passages := preparePassages(texts)
-				a.dispatch(func() {
+				return func() {
 					if a.alive(t) {
 						t.texts = texts
 						t.passages = passages
@@ -96,9 +97,9 @@ func (a *App) open(p string) {
 						a.resultEpoch++
 						a.refresh()
 					}
-				})
+				}
 			})
-		})
+		}
 	})
 }
 func (a *App) closeTab(t *Tab) {
@@ -121,9 +122,11 @@ func (a *App) closeTab(t *Tab) {
 	} else if a.active > idx {
 		a.active--
 	}
+	a.documentJobs.pump()
 	a.refresh()
 }
 func (a *App) close() {
+	a.documentJobs.stop()
 	for _, t := range a.tabs {
 		a.record(t)
 		t.cancel()
@@ -131,6 +134,8 @@ func (a *App) close() {
 			t.book.Close()
 		}
 	}
+	a.tabs = nil
+	a.active = -1
 	a.save()
 }
 func (a *App) page(t *Tab, page int) {
@@ -151,16 +156,19 @@ func (a *App) page(t *Tab, page int) {
 	a.record(t)
 	a.refresh()
 	if !t.book.Reflow() {
-		a.render(t, page, 110, t.pos.Rotation)
+		a.render(t, page, pageDPI(t), t.pos.Rotation)
 	}
 }
 func (a *App) bitmap(t *Tab, page, dpi, rotation int) *ui.Bitmap {
 	if t == nil || t.book == nil || page < 1 || page > t.book.Pages || t.book.Reflow() {
 		return nil
 	}
-	key := pageKey{page, dpi, rotation, a.pageInverted() && t.book.PDF != ""}
-	for _, v := range t.images {
+	key := a.pageKey(t, page, dpi, rotation)
+	for i, v := range t.images {
 		if v.Key == key {
+			// Pages just visited should survive another scroll back.
+			copy(t.images[i:], t.images[i+1:])
+			t.images[len(t.images)-1] = v
 			return v.Bitmap
 		}
 	}
@@ -178,9 +186,15 @@ func (a *App) render(t *Tab, page, dpi, rotation int) {
 	if t == nil || t.book == nil || t.book.Reflow() || page < 1 || page > t.book.Pages {
 		return
 	}
-	key := pageKey{page, dpi, rotation, a.pageInverted() && t.book.PDF != ""}
+	key := a.pageKey(t, page, dpi, rotation)
 	for _, v := range t.images {
 		if v.Key == key {
+			return
+		}
+	}
+	if !a.sync {
+		a.documentJobs.prune()
+		if !a.wantsRender(t, key) {
 			return
 		}
 	}
@@ -191,26 +205,123 @@ func (a *App) render(t *Tab, page, dpi, rotation int) {
 		return
 	}
 	t.renders[key] = true
-	a.work(func() {
-		bm, e := t.book.RenderMode(t.ctx, page, dpi, rotation, key.Invert)
-		a.dispatch(func() {
+	book := t.book
+	var source *image.RGBA
+	delta := 0
+	swapInvert := false
+	for i := len(t.images) - 1; i >= 0; i-- {
+		v := t.images[i]
+		if v.Key.Page == key.Page && v.Key.DPI == key.DPI && v.Pixels != nil {
+			source = v.Pixels
+			delta = key.Rotation - v.Key.Rotation
+			swapInvert = key.Invert != v.Key.Invert
+			break
+		}
+	}
+	a.scheduleDocument(t, jobRaster, func() bool { return a.wantsRender(t, key) }, func() { delete(t.renders, key) }, func(jobCtx context.Context) func() {
+		var pixels *image.RGBA
+		var e error
+		if source != nil {
+			pixels = reader.TransformPixels(source, delta, swapInvert)
+		} else {
+			pixels, e = book.RenderPixels(jobCtx, page, dpi, rotation, key.Invert)
+		}
+		var bm *ui.Bitmap
+		if pixels != nil && e == nil && jobCtx.Err() == nil {
+			bm = ui.NewBitmap(pixels)
+		}
+		return func() {
 			if !a.alive(t) {
 				return
 			}
 			delete(t.renders, key)
+			if jobCtx.Err() != nil {
+				a.refresh()
+				return
+			}
 			if e != nil {
+				if len(t.renderErrors) >= 64 {
+					for k := range t.renderErrors {
+						delete(t.renderErrors, k)
+						break
+					}
+				}
 				t.renderErrors[key] = e.Error()
 			} else {
-				t.images = append(t.images, pageItem{key, bm})
+				t.images = append(t.images, pageItem{Key: key, Bitmap: bm, Pixels: pixels})
 				if limit := max(4, t.viewCacheLimit); len(t.images) > limit {
-					t.images = t.images[len(t.images)-limit:]
+					n := len(t.images) - limit
+					clear(t.images[:n])
+					t.images = t.images[n:]
 				}
 				a.trimImages()
 			}
 			a.refresh()
-		})
+		}
 	})
 }
+
+func pageDPI(t *Tab) int {
+	if t.pos.Zoom <= 80 {
+		return 72
+	}
+	if t.pos.Zoom > 155 {
+		return 156
+	}
+	return 110
+}
+func (a *App) pageKey(t *Tab, page, dpi, rotation int) pageKey {
+	// Comic archives decode the same source image regardless of requested DPI.
+	if t.book.Format == "cbz" {
+		dpi = 0
+	}
+	return pageKey{page, dpi, rotation, a.pageInverted() && t.book.PDF != ""}
+}
+
+// Keep the last matching orientation visible during a zoom. It may be
+// temporarily lower resolution, but the requested raster is already queued.
+func (a *App) fallbackBitmap(t *Tab, page, dpi, rotation int) *ui.Bitmap {
+	key := a.pageKey(t, page, dpi, rotation)
+	var best *ui.Bitmap
+	distance := 1000
+	for _, v := range t.images {
+		if v.Key.Page != key.Page || v.Key.Rotation != key.Rotation || v.Key.Invert != key.Invert {
+			continue
+		}
+		d := v.Key.DPI - key.DPI
+		if d < 0 {
+			d = -d
+		}
+		if d < distance {
+			distance, best = d, v.Bitmap
+		}
+	}
+	return best
+}
+
+// A queued raster is useful only for the live viewport or selected palette
+// preview. Jumping, rotating, inverting or switching tabs retires stale work.
+func (a *App) wantsRender(t *Tab, key pageKey) bool {
+	if a.sync {
+		return true
+	}
+	if a.palette && a.previewTab == t && key.Page == max(1, min(a.previewPage, t.book.Pages)) {
+		return true
+	}
+	if a.current() != t || key.Rotation != t.pos.Rotation || key.Invert != (a.pageInverted() && t.book.PDF != "") {
+		return false
+	}
+	first, last := a.renderRange(t)
+	dpi := pageDPI(t)
+	return key.Page >= first && key.Page <= last && (t.book.Format == "cbz" || key.DPI == dpi || key.DPI == 110)
+}
+func (a *App) renderRange(t *Tab) (int, int) {
+	if t.jump || t.renderFirst < 1 {
+		return max(1, t.pos.Page-1), min(t.book.Pages, t.pos.Page+2)
+	}
+	return t.renderFirst, t.renderLast
+}
+
 func (a *App) mark(t *Tab, p int) {
 	if t == nil || t.book == nil {
 		return
